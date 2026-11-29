@@ -184,6 +184,12 @@ def _estimated_view(message: dict[str, Any]) -> tuple[dict[str, Any], int]:
     return result, tokens
 
 
+class SteeringText(str):
+    """Identity survives the loop's FIFO without matching or exposing a synthetic prompt."""
+
+    inserted: asyncio.Future[bool]
+
+
 class StructuredContext(SimpleContextManager):
     """Replace the loop's one explicit turn-entry append with structured messages.
 
@@ -220,6 +226,7 @@ class StructuredContext(SimpleContextManager):
         self.model_budget: Callable[[], int | None] = lambda: None
         self.entry_token: str | None = None
         self.entry_messages: list[dict[str, Any]] = []
+        self.entry_ready = asyncio.Event()
         # The current turn's entry token and the text of its input, for observers of the loop's prompt.
         self.entry_prompt: tuple[str, str] | None = None
         self.turn_active = False
@@ -242,6 +249,12 @@ class StructuredContext(SimpleContextManager):
         return self.entry_token
 
     async def add_message(self, message: dict[str, Any]) -> None:
+        text = message.get("content")
+        if message.get("role") == "user" and isinstance(text, SteeringText):
+            if not text.inserted.done():
+                await super().add_message({**message, "content": str(text)})
+                text.inserted.set_result(True)
+            return
         if self.turn_active and message.get("role") == "assistant":
             if self.assistant_allowance == 0:
                 return
@@ -255,6 +268,7 @@ class StructuredContext(SimpleContextManager):
             for item in self.entry_messages:
                 await super().add_message(item)
             self.entry_messages = []
+            self.entry_ready.set()
             return
         blocks = self.tool_blocks.get(message.get("tool_call_id") or "") if message.get("role") == "tool" else None
         if blocks is not None:
@@ -667,6 +681,7 @@ class AmplifierRuntime:
             self.config.provider, self.observer.model if self.observer else self.config.model
         )
         self._closed = False
+        self._insertions: set[asyncio.Future[bool]] = set()
         self._turn_start = 0
         self._instruction_count = 0
         self.registry: Any = None
@@ -997,8 +1012,32 @@ class AmplifierRuntime:
         self.context.entry_messages = []
         self._turn_start = len(prefix) + len(messages)
 
+    async def steer(self, text: str, observer: Observer) -> None:
+        if self.observer is not observer or observer.cancelled:
+            raise RuntimeError("The turn ended before insertion.")
+        await self.context.entry_ready.wait()
+        if self.observer is not observer or observer.cancelled:
+            raise RuntimeError("The turn ended before insertion.")
+        item = SteeringText(text)
+        item.inserted = asyncio.get_running_loop().create_future()
+        self._insertions.add(item.inserted)
+        try:
+            self.core.coordinator.get("orchestrator").steer(item)
+            try:
+                inserted = await asyncio.shield(item.inserted)
+            except asyncio.CancelledError:
+                if item.inserted.done() and item.inserted.result():
+                    return
+                raise
+            if not inserted:
+                raise RuntimeError("The turn ended before insertion.")
+        finally:
+            item.inserted.cancel()
+            self._insertions.discard(item.inserted)
+
     async def execute(self, input: TurnInput, observer: Observer) -> None:
         self.observer = observer
+        self.context.entry_ready.clear()
         self.skill_hooks.begin(self.inherited_skill_hooks)
         self.context.skill_context.clear()
         self._call_ids.clear()
@@ -1028,6 +1067,10 @@ class AmplifierRuntime:
             self.context.skill_context.clear()
             self.context.turn_active = False
             self.observer = None
+            self.context.entry_ready.set()
+            for insertion in self._insertions:
+                if not insertion.done():
+                    insertion.set_result(False)
 
     def request_cancel(self) -> None:
         self.core.coordinator.cancellation.request_immediate()

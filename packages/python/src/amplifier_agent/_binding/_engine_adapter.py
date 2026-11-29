@@ -303,3 +303,6 @@ class TurnAdapter:
 
     async def cancel(self) -> None:
         await self._bridge.call(self._target.cancel)
+
+    async def steer(self, text: str) -> None:
+        await self._bridge.call(self._target.steer, text)

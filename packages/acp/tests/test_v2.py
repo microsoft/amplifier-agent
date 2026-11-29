@@ -10,6 +10,81 @@ import pytest
 INIT = {"protocolVersion": 2, "info": {"name": "editor", "version": "1"}}
 
 
+@pytest.mark.parametrize("delegate", [False, True])
+async def test_real_turn_consumes_correction(connect, monkeypatch, tmp_path, delegate):
+    from amplifier_agent_engine._engine import assembly
+
+    from tests.support.scripted_provider import ScriptedFactory
+
+    entered, release = asyncio.Event(), asyncio.Event()
+    probes = []
+
+    async def factory(config, coordinator):
+        if coordinator.session_id.startswith("probe-"):
+            return await ScriptedFactory(None)(config, coordinator)
+        child = bool(probes)
+        step = {"tool": {"name": "delegate", "arguments": {"instruction": "Report status"}}}
+        probe = ScriptedFactory(
+            [{"text": "child done"}] if child else [step if delegate else {"text": "first"}, {"text": "corrected"}]
+        )
+        probes.append(probe)
+        provider = await probe(config, coordinator)
+        complete = provider.complete
+
+        async def gated(request, **kwargs):
+            if child == delegate and not entered.is_set():
+                entered.set()
+                await release.wait()
+            return await complete(request, **kwargs)
+
+        provider.complete = gated
+        return provider
+
+    monkeypatch.setattr(assembly, "_provider_factory", factory)
+    monkeypatch.setenv("AMPLIFIER_AGENT_APPROVALS", "allow")
+    async with asyncio.timeout(20), connect() as (client, recorder):
+        rpc = client._conn
+        assert (await rpc.send_request("initialize", INIT))["protocolVersion"] == 2
+        session = await rpc.send_request("session/new", {"cwd": str(tmp_path)})
+
+        def prompt(text):
+            return rpc.send_request("session/prompt", {**session, "prompt": [{"type": "text", "text": text}]})
+
+        await prompt("Start work")
+        await entered.wait()
+        queued = asyncio.Event()
+        from amplifier_module_loop_streaming.steering import SteeringQueue
+
+        original = SteeringQueue.steer
+
+        def observe(queue, text):
+            original(queue, text)
+            queued.set()
+
+        monkeypatch.setattr(SteeringQueue, "steer", observe)
+        correction = "Use the revised title"
+        submission = asyncio.create_task(prompt(correction))
+        try:
+            await queued.wait()
+            assert not submission.done()
+        finally:
+            release.set()
+        await submission
+        await recorder.until(lambda m: m.get("params", {}).get("update", {}).get("stopReason") == "end_turn")
+        parent = probes[0].requests
+        assert len(parent) == 2
+        assert sum(m.get("content") == correction and m["role"] == "user" for m in parent[1]["messages"]) == 1
+        if delegate:
+            assert "child done" in str(parent[1]["messages"])
+            assert correction not in str(probes[1].requests)
+        states = [
+            m["params"]["update"]["state"]
+            for m in recorder.wire
+            if m.get("params", {}).get("update", {}).get("sessionUpdate") == "state_update"
+        ]
+        assert states == ["running", "idle"]
+
+
 @pytest.mark.parametrize("stop", ["session/cancel", "session/close"])
 async def test_insert_retry_replay_and_stop(connect, monkeypatch, tmp_path, stop):
     inserted = []

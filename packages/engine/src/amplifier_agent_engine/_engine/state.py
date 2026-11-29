@@ -881,6 +881,12 @@ class EngineTurn:
     def events(self) -> AsyncIterator[Event]:
         return self._journal.events()
 
+    async def steer(self, text: str) -> None:
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError("A steering message must contain text.")
+        await self._entered.wait()
+        await self.session.runtime.steer(text, self)
+
     async def cancel(self) -> None:
         if self._task.done() or self._result is not None:
             return
