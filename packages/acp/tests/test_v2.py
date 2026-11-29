@@ -10,6 +10,46 @@ import pytest
 INIT = {"protocolVersion": 2, "info": {"name": "editor", "version": "1"}}
 
 
+async def test_durable_reconnect_and_terminal_error(connect, monkeypatch, tmp_path):
+    from tests.support.engine import provision
+
+    init = {**INIT, "_meta": {"com.microsoft.amplifier.durable-sessions": True}}
+    cwd = {"cwd": str(tmp_path)}
+    provision(monkeypatch, [{"text": "remember this"}])
+    async with connect() as (client, recorder):
+        rpc = client._conn
+        assert (await rpc.send_request("initialize", init))["_meta"] == init["_meta"]
+        result = await rpc.send_request("session/new", cwd)
+        session = {"sessionId": result["sessionId"]}
+        assert any(o["configId"] == "model" for o in result["configOptions"])
+        changed = await rpc.send_request(
+            "session/set_config_option", {**session, "configId": "approvals", "value": "ask"}
+        )
+        assert any(o["configId"] == "approvals" and o["currentValue"] == "ask" for o in changed["configOptions"])
+        prompt = {**session, "prompt": [{"type": "text", "text": "first prompt"}]}
+        assert (await rpc.send_request("session/prompt", prompt))["messageId"]
+        await recorder.until(lambda m: m.get("params", {}).get("update", {}).get("stopReason") == "end_turn")
+
+    provision(monkeypatch, [{"failure": True}])
+    async with connect() as (client, recorder):
+        rpc = client._conn
+        await rpc.send_request("initialize", init)
+        listed = await rpc.send_request("session/list", cwd)
+        assert [s["sessionId"] for s in listed["sessions"]] == [session["sessionId"]]
+        resumed = await rpc.send_request("session/resume", {**cwd, **session, "replayFrom": {"type": "start"}})
+        assert resumed["configOptions"]
+        updates = [m["params"]["update"] for m in recorder.wire if m.get("method") == "session/update"]
+        assert [
+            u["content"][0]["text"] for u in updates if u["sessionUpdate"] in {"user_message", "agent_message"}
+        ] == ["first prompt", "remember this"]
+        assert (await rpc.send_request("session/prompt", prompt))["messageId"]
+        terminal = await recorder.until(lambda m: m.get("params", {}).get("update", {}).get("stopReason") == "error")
+        error = terminal["params"]["update"]["error"]
+        assert isinstance(error["code"], int)
+        assert error["data"]["code"]
+        assert error["message"]
+
+
 @pytest.mark.parametrize("delegate", [False, True])
 async def test_real_turn_consumes_correction(connect, monkeypatch, tmp_path, delegate):
     from amplifier_agent_engine._engine import assembly

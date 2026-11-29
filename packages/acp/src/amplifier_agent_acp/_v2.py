@@ -12,15 +12,40 @@ from uuid import uuid4
 from acp import RequestError
 from acp.connection import Connection
 from acp.experimental.v2 import schema
-from acp.schema import PermissionOption, RequestPermissionResponse, ToolCallUpdate
+from acp.schema import HttpMcpServer, McpServerStdio, PermissionOption, RequestPermissionResponse, ToolCallUpdate
 from amplifier_agent import AgentError, TextPart, Turn, TurnInput
 
-from amplifier_agent_acp._agent import AcpAgent, _directory, _Held
-from amplifier_agent_acp._errors import not_held, request_error
-from amplifier_agent_acp._updates import Update
+from amplifier_agent_acp._agent import AcpAgent, McpServers, _directory, _Held
+from amplifier_agent_acp._approval_policy import instance_owner, negotiated
+from amplifier_agent_acp._errors import busy, internal, not_held, request_error
+from amplifier_agent_acp._tool_identity import capability as tool_identity_capability
+from amplifier_agent_acp._updates import Update, replay
 
 Wire = dict[str, Any]
 logger = logging.getLogger(__name__)
+DURABLE = "com.microsoft.amplifier.durable-sessions"
+
+
+def _servers(raw: Any) -> McpServers:
+    servers: McpServers = []
+    if raw is not None and not isinstance(raw, list):
+        raise RequestError.invalid_params()
+    for item in raw or []:
+        if not isinstance(item, dict):
+            raise RequestError.invalid_params()
+        if item.get("type", "stdio") == "stdio":
+            servers.append(McpServerStdio.model_validate({"args": [], "env": [], **item}))
+        elif item.get("type") == "http":
+            servers.append(HttpMcpServer.model_validate({"headers": [], **item}))
+        else:
+            raise RequestError.invalid_params({"supportedTransports": ["stdio", "http"]})
+    return servers
+
+
+def _config(data: Wire) -> Wire:
+    for option in data["configOptions"]:
+        option["configId"] = option.pop("id")
+    return data
 
 
 class Steering(Protocol):
@@ -47,14 +72,22 @@ class V2Agent(AcpAgent):
         super().__init__()
         self.connection = connection
         self.live: dict[str, Live] = {}
+        self.durable = False
 
     def initialize_v2(self, params: Wire, requested: int) -> Wire:
         if requested == 2:
             schema.InitializeRequest.model_validate(params)
+        meta = params.get("_meta") or {}
+        self.durable = isinstance(meta, dict) and meta.get(DURABLE) is True
+        self._approval_instance = instance_owner(meta) if self.durable else None
         return {
             "protocolVersion": 2,
             "info": {"name": "amplifier-agent", "version": version("amplifier-agent-acp")},
-            "capabilities": {"session": {}},
+            "capabilities": {
+                **({"_meta": tool_identity_capability()} if self.durable else {}),
+                "session": {"mcp": {"stdio": {}, "http": {}}, "additionalDirectories": {}} if self.durable else {},
+            },
+            **({"_meta": {DURABLE: True, **(negotiated() if self._approval_instance else {})}} if self.durable else {}),
         }
 
     async def dispatch(self, method: str, params: Any, notification: bool) -> Any:
@@ -66,25 +99,53 @@ class V2Agent(AcpAgent):
             cwd = params.get("cwd")
             if (
                 not isinstance(cwd, str)
-                or params.get("mcpServers", []) not in (None, [])
+                or (not self.durable and params.get("mcpServers", []) not in (None, []))
                 or params.get("systemPrompt") is not None
             ):
                 raise RequestError.invalid_params()
             _directory(cwd)
-            if params.get("additionalDirectories") not in (None, []):
+            directories = params.get("additionalDirectories")
+            if directories is not None and (
+                not isinstance(directories, list)
+                or not all(isinstance(d, str) for d in directories)
+                or (directories and not self.durable)
+            ):
                 raise RequestError.invalid_params()
+            servers = _servers(params.get("mcpServers"))
             if method == "session/new":
+                if self.durable:
+                    result = await self.new_session(cwd, directories, servers)
+                    self.live[result.session_id] = Live(self._held(result.session_id))
+                    return _config(result.model_dump(by_alias=True, exclude_none=True))
                 await self._require_credentials()
                 sid = str(uuid4())
                 held = await self._open(sid, cwd, None, None, True, persistence="ephemeral")
                 self.live[sid] = Live(held)
                 return {"sessionId": sid}
+            sid = params.get("sessionId")
+            cursor = params.get("replayFrom")
+            if not isinstance(sid, str) or (
+                cursor is not None and (not isinstance(cursor, dict) or cursor.get("type") != "start")
+            ):
+                raise RequestError.invalid_params()
+            if self.durable and sid not in self.live:
+                held = await self._acquire(sid, cwd, directories, servers)
+                if sid not in self.live:
+                    s = Live(held)
+                    for record in held.session.history:
+                        for item in replay(held.view, record, sid):
+                            entry = self._project(item)
+                            if entry is not None:
+                                s.history.append(entry)
+                    self.live[sid] = s
         if method == "session/list":
             cwd = params.get("cwd")
             if params.get("cursor") is not None or (
                 cwd is not None and not (isinstance(cwd, str) and Path(cwd).is_absolute())
             ):
                 raise RequestError.invalid_params()
+            if self.durable:
+                return (await self.list_sessions(cwd)).model_dump(by_alias=True, exclude_none=True)
             return {
                 "sessions": [
                     {"sessionId": sid, "cwd": str(s.held.view.working_directory)}
@@ -92,6 +153,15 @@ class V2Agent(AcpAgent):
                     if not s.closing and (cwd is None or s.held.view.working_directory == Path(cwd))
                 ]
             }
+        if self.durable and method == "session/set_config_option":
+            request = schema.SetSessionConfigOptionIdRequest.model_validate(params)
+            s = self.live.get(request.session_id)
+            if s is None or s.closing:
+                raise not_held(request.session_id)
+            if request.config_id != "approvals" and (s.pending or s.foreground):
+                raise busy(request.session_id)
+            result = await self.set_config_option(request.config_id, request.session_id, request.value)
+            return _config(result.model_dump(by_alias=True, exclude_none=True))
         if method not in {"session/resume", "session/close", "session/cancel", "session/prompt"} or (
             method == "session/cancel" and not notification
         ):
@@ -118,6 +188,16 @@ class V2Agent(AcpAgent):
                         await self.notify(sid, entry)
                     await self.notify(sid, {"sessionUpdate": "replay_complete"})
                 await self.notify(sid, s.state)
+            if self.durable:
+                self._offer_models(sid, s.held)
+                return _config(
+                    {
+                        "configOptions": [
+                            o.model_dump(by_alias=True, exclude_none=True)
+                            for o in s.held.config_options(self._models_now())
+                        ]
+                    }
+                )
             return {}
         if method in {"session/cancel", "session/close"}:
             if method == "session/close":
@@ -206,15 +286,25 @@ class V2Agent(AcpAgent):
 
     async def drain(self, sid: str, s: Live, turn: Turn, ready: asyncio.Event) -> None:
         reason = "error"
+        failure = internal()
         try:
             await ready.wait()
             result = await self._run(sid, s.held, turn)
             reason = {"success": "end_turn", "cancelled": "cancelled"}.get(result.state, "error")
+            if result.error is not None:
+                failure = request_error(result.error)
+        except AgentError as error:
+            failure = request_error(error)
+        except RequestError as error:
+            failure = error
         except Exception:
             logger.exception("Foreground work failed")
         finally:
             try:
-                await self.emit(sid, {"sessionUpdate": "state_update", "state": "idle", "stopReason": reason})
+                terminal: Wire = {"sessionUpdate": "state_update", "state": "idle", "stopReason": reason}
+                if self.durable and reason == "error":
+                    terminal["error"] = failure.to_error_obj()
+                await self.emit(sid, terminal)
             finally:
                 s.held.turn = None
                 s.foreground = None
@@ -243,9 +333,15 @@ class V2Agent(AcpAgent):
             await self.notify(sid, update)
 
     async def _send(self, session_id: str, update: Update) -> None:
+        entry = self._project(update)
+        if entry is not None:
+            await self.emit(session_id, entry)
+
+    @staticmethod
+    def _project(update: Update) -> Wire | None:
         data = update.model_dump(mode="json", by_alias=True, exclude_none=True)
         kind = data["sessionUpdate"]
-        if kind in {"agent_message_chunk", "agent_thought_chunk"}:
+        if kind in {"user_message_chunk", "agent_message_chunk", "agent_thought_chunk"}:
             # Whole messages can be replayed as replacements without appending duplicate chunks.
             data.update(sessionUpdate=kind.removesuffix("_chunk"), messageId=str(uuid4()), content=[data["content"]])
         elif kind in {"tool_call", "tool_call_update"}:
@@ -257,18 +353,22 @@ class V2Agent(AcpAgent):
                     block.clear()
                     block.update(type="diff", changes=[{"path": path, "operation": operation}])
         elif kind == "usage_update":
-            return
-        await self.emit(session_id, data)
+            return None
+        elif kind == "config_option_update":
+            return _config(data)
+        return data
 
     async def _ask(
         self, session_id: str, tool_call: ToolCallUpdate, options: list[PermissionOption]
     ) -> RequestPermissionResponse:
+        call = tool_call.model_dump(by_alias=True, exclude_none=True)
         data = await self.connection.send_request(
             "session/request_permission",
             {
                 "sessionId": session_id,
                 "title": tool_call.title or "Approve tool call?",
-                "subject": {"type": "tool_call", "toolCall": tool_call.model_dump(by_alias=True, exclude_none=True)},
+                "subject": {"type": "tool_call", "toolCall": call},
+                **({"toolCall": call} if self.durable else {}),
                 "options": [option.model_dump(by_alias=True, exclude_none=True) for option in options],
             },
         )

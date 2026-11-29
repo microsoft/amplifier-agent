@@ -732,6 +732,7 @@ async def serve(output: asyncio.StreamWriter | None = None, incoming: asyncio.St
     connection = Connection(route, output, incoming, listening=False, observers=[face.observe])
     _, v1 = AgentSideConnection.attach(cast(Agent, face), connection)
     v2 = V2Agent(connection)
+    connection.add_observer(v2.observe)
     try:
         await connection.main_loop()
         await v2.shutdown()

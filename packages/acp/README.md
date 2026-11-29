@@ -40,7 +40,20 @@ when input is inserted, not when work finishes. Match that ID to the `user_messa
 steers the active turn. Retry the same submission with the same `idempotencyKey` to avoid inserting it twice.
 `session/cancel` stops active work and drops pending insertions; it does not retract acknowledged messages.
 
-V2 sessions are ephemeral. `session/list` and `session/resume` address sessions open on this connection.
+By default v2 sessions are ephemeral. `session/list` and `session/resume` address sessions open on this connection.
 Resume with `replayFrom: {"type":"start"}` for retained messages followed by a state snapshot. Closing the
 session discards its history and retry keys. V2 accepts text and resource links; it does not advertise v1's
 model picker, MCP transports, additional directories, or image support.
+
+For durable sessions, send `_meta: {"com.microsoft.amplifier.durable-sessions": true}` on `initialize`
+and check for the same flag in the v2 result. Use `session/new` with `cwd`, optional `additionalDirectories`
+and stdio or HTTP `mcpServers`. After reconnecting, negotiate again and call `session/resume` with the
+stored `sessionId`, `cwd` and workspace options. Add `replayFrom: {"type":"start"}` to rebuild the transcript
+from stored turns. `session/list` with `cwd` lists durable sessions in that directory. Closing releases the
+handle; retry keys only apply while the handle remains open.
+
+New and resumed sessions return `configOptions`. Use each option's `configId` and selected `value` with
+`session/set_config_option`; listen for `config_option_update` after model discovery. Permission requests
+include the same call in `subject.toolCall` and `toolCall`. If an inserted prompt fails, its terminal idle
+update carries `stopReason: "error"` and `error: {code, message, data}`. `code` is numeric; `data.code`
+identifies the binding failure, alongside `data.category` and `data.retryable`.
