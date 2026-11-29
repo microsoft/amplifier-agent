@@ -163,11 +163,17 @@ async def test_capture_redaction_never_changes_what_the_model_reads(provider, tm
         session = await agent.create_session(SessionOptions(session_id="reveal-session"))
         result = await session.run(PROMPT)
         assert result.state == "success"
+        turn_id = session.history[-1].turn_id
         await session.close()
     tool_messages = [m for m in provider.requests[-1]["messages"] if m["role"] == "tool"]
     assert [m["content"] for m in tool_messages] == [output]
     captured = events(tmp_path, "reveal-session")
     post = [event for event in captured if event["event"] == "tool:post"]
+    offers = [event["data"] for event in captured if event["event"] == "agent:tool_offer"]
+    assert len(offers) == len(provider.requests) == 2
+    for offer, request in zip(offers, provider.requests, strict=True):
+        assert offer["tool_names"] == [tool["name"] for tool in request["tools"]]
+        assert offer["turn_id"] == turn_id
     assert len(post) == 1
     assert FIXTURE_SECRET not in json.dumps(post[0])
     assert "[REDACTED:SECRET]" in json.dumps(post[0]["data"]["result"])

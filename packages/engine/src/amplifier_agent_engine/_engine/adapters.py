@@ -47,6 +47,7 @@ from amplifier_agent_engine._engine.ports import Observer
 from amplifier_agent_engine._engine.prompt import system_instructions, system_message
 from amplifier_agent_engine._engine.provider_policy import input_budget, response_selection, response_usage
 from amplifier_agent_engine._engine.skill_hooks import HookScope, SkillHooks
+from amplifier_agent_engine._ports import active_turn_id
 from amplifier_agent_engine._records import AgentError, ContentPart, TextPart, ToolResolution, TurnInput, UsageEntry
 
 atexit.register(wait_for_native_threads)
@@ -410,6 +411,17 @@ class ProviderAdapter:
                         "tools": [tool for tool in request.tools if tool.name in offered],
                     }
                 )
+            offered_tools = [tool.name for tool in request.tools or []]
+            await self.runtime.core.coordinator.hooks.emit(
+                "agent:tool_offer",
+                {
+                    "session_id": self.runtime.session_id,
+                    "turn_id": active_turn_id.get(),
+                    "provider": self.name,
+                    "model": observer.model,
+                    "tool_names": offered_tools,
+                },
+            )
             response = await self.provider.complete(request, **kwargs)
             actual = getattr(response, "agent_actual_model", None) or observer.model
             observer.work_resolved(self.name, observer.model, actual)
@@ -433,7 +445,7 @@ class ProviderAdapter:
                         "provider",
                         "The provider requested an undeclared tool.",
                         "Configure the requested tool or correct the provider response.",
-                        details={"tool": call.name},
+                        details={"tool": call.name, "offered_tools": offered_tools},
                     )
                 if not isinstance(call.arguments, dict):
                     raise AgentError(
@@ -623,6 +635,7 @@ def observation_hooks(config: ResolvedConfig) -> list[dict[str, Any]]:
                 "project_slug": config.sessions_directory.name,
                 "workspace": config.sessions_directory.name,
                 "forwarding_log_dir": str(config.sessions_directory / "context-intelligence-logs"),
+                "additional_events": ["agent:tool_offer"],
                 "destinations": copy.deepcopy(config.context_intelligence),
                 "close_drain_timeout": 2.0,
                 "log_level": "ERROR",
