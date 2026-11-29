@@ -19,7 +19,7 @@ AMPLIFIER_AGENT_MODEL=claude-sonnet-5-5
 ANTHROPIC_API_KEY="..."
 ```
 
-Each ACP session gets its own durable session, working in the session's `cwd`. The session's approvals picker, `ask`,
+With protocol v1, each ACP session gets its own durable session, working in the session's `cwd`. The session's approvals picker, `ask`,
 `allow-reads` (the default), or `allow-all`, decides which tool calls run without asking; under `allow-reads`, reads and
 searches inside the session's directories run and every other call is put to the editor as a permission request.
 `AMPLIFIER_AGENT_APPROVALS=allow` or `deny` answers them all without asking. Results carry a diff for each file a
@@ -30,3 +30,17 @@ built-in tool changed. See the
 Tool announcements and permission requests carry matching resolved tool identities.
 The capability explicitly declares direct tool arguments; see the
 [ACP reference](https://github.com/microsoft/amplifier-agent/blob/main/docs/acp/reference.md#tool-calls).
+
+## Negotiated v2 sessions
+
+When the Python binding provides `Turn.steer`, clients can negotiate v2. Check the `protocolVersion` in the
+`initialize` result: a binding without steering selects v1. On v2, `session/prompt` returns a `messageId`
+when input is inserted, not when work finishes. Match that ID to the `user_message` update; wait for
+`state_update` with `state: "idle"` and inspect `stopReason` for the outcome. Another prompt during work
+steers the active turn. Retry the same submission with the same `idempotencyKey` to avoid inserting it twice.
+`session/cancel` stops active work and drops pending insertions; it does not retract acknowledged messages.
+
+V2 sessions are ephemeral. `session/list` and `session/resume` address sessions open on this connection.
+Resume with `replayFrom: {"type":"start"}` for retained messages followed by a state snapshot. Closing the
+session discards its history and retry keys. V2 accepts text and resource links; it does not advertise v1's
+model picker, MCP transports, additional directories, or image support.
