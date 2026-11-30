@@ -4,16 +4,19 @@ import asyncio
 import contextlib
 from dataclasses import dataclass, field
 from importlib.metadata import version
+import json
 import logging
 from pathlib import Path
-from typing import Any, Protocol, cast
+import sqlite3
+from typing import Any
 from uuid import uuid4
 
 from acp import RequestError
 from acp.connection import Connection
 from acp.experimental.v2 import schema
 from acp.schema import HttpMcpServer, McpServerStdio, PermissionOption, RequestPermissionResponse, ToolCallUpdate
-from amplifier_agent import AgentError, TextPart, Turn, TurnInput
+from amplifier_agent import AgentError, AgentOptions, TextPart, Turn, TurnInput
+from amplifier_agent._binding._factory import sessions_directory
 
 from amplifier_agent_acp._agent import AcpAgent, McpServers, _directory, _Held
 from amplifier_agent_acp._approval_policy import instance_owner, negotiated
@@ -48,10 +51,6 @@ def _config(data: Wire) -> Wire:
     return data
 
 
-class Steering(Protocol):
-    async def steer(self, text: str) -> None: ...
-
-
 @dataclass
 class Live:
     held: _Held
@@ -65,6 +64,30 @@ class Live:
     foreground: asyncio.Task[None] | None = None
     stopping: bool = False
     closing: bool = False
+    journal: Path | None = None
+    turn_id: str | None = None
+    stream: Wire | None = None
+
+    @classmethod
+    def durable(cls, held: _Held) -> "Live":
+        root = sessions_directory(AgentOptions(working_directory=held.view.working_directory))
+        path = root / "sessions" / held.session.info.session_id / "acp-v2.sqlite3"
+        with contextlib.closing(sqlite3.connect(path)) as db:
+            db.execute("CREATE TABLE IF NOT EXISTS updates (turn TEXT, id TEXT UNIQUE, body TEXT NOT NULL)")
+        return cls(held, journal=path)
+
+    def remember(self, entry: Wire) -> None:
+        mid = entry.get("messageId")
+        if self.journal is not None and self.turn_id is not None:
+            with contextlib.closing(sqlite3.connect(self.journal)) as db, db:
+                db.execute(
+                    "INSERT INTO updates VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET body=excluded.body",
+                    (self.turn_id, mid, json.dumps(entry)),
+                )
+        if mid and self.history and self.history[-1].get("messageId") == mid:
+            self.history[-1] = entry
+        else:
+            self.history.append(entry)
 
 
 class V2Agent(AcpAgent):
@@ -115,7 +138,7 @@ class V2Agent(AcpAgent):
             if method == "session/new":
                 if self.durable:
                     result = await self.new_session(cwd, directories, servers)
-                    self.live[result.session_id] = Live(self._held(result.session_id))
+                    self.live[result.session_id] = Live.durable(self._held(result.session_id))
                     return _config(result.model_dump(by_alias=True, exclude_none=True))
                 await self._require_credentials()
                 sid = str(uuid4())
@@ -131,12 +154,20 @@ class V2Agent(AcpAgent):
             if self.durable and sid not in self.live:
                 held = await self._acquire(sid, cwd, directories, servers)
                 if sid not in self.live:
-                    s = Live(held)
-                    for record in held.session.history:
-                        for item in replay(held.view, record, sid):
-                            entry = self._project(item)
-                            if entry is not None:
-                                s.history.append(entry)
+                    s = Live.durable(held)
+                    assert s.journal is not None
+                    with contextlib.closing(sqlite3.connect(s.journal)) as db:
+                        for record in held.session.history:
+                            saved = db.execute(
+                                "SELECT body FROM updates WHERE turn=? ORDER BY rowid", (record.turn_id,)
+                            ).fetchall()
+                            if saved:
+                                s.history.extend(json.loads(body) for (body,) in saved)
+                            else:
+                                for item in replay(held.view, record, sid):
+                                    entry = self._project(item)
+                                    if entry is not None:
+                                        s.history.append(entry)
                     self.live[sid] = s
         if method == "session/list":
             cwd = params.get("cwd")
@@ -252,7 +283,7 @@ class V2Agent(AcpAgent):
             turn = s.held.turn
             if turn is not None:
                 try:
-                    await cast(Steering, turn).steer(text)
+                    await turn._steer(text)
                 except (AgentError, RuntimeError):
                     # The binding signals a turn that ended before insertion. Drain its final updates first.
                     if s.foreground:
@@ -266,6 +297,8 @@ class V2Agent(AcpAgent):
                 except AgentError as error:
                     raise request_error(error) from None
                 s.held.turn = turn
+                if s.journal is not None:
+                    s.turn_id = turn.info.turn_id
             mid = str(uuid4())
             task = asyncio.current_task()
             assert task is not None
@@ -307,6 +340,7 @@ class V2Agent(AcpAgent):
                 await self.emit(sid, terminal)
             finally:
                 s.held.turn = None
+                s.turn_id = None
                 s.foreground = None
                 s.stopping = False
 
@@ -326,10 +360,24 @@ class V2Agent(AcpAgent):
     async def emit(self, sid: str, update: Wire) -> None:
         s = self.live[sid]
         async with s.output:
+            kind = update["sessionUpdate"]
+            if kind in {"agent_message", "agent_thought"}:
+                if s.stream is not None and s.stream["sessionUpdate"] == kind:
+                    previous = s.stream
+                    update = {
+                        **update,
+                        "messageId": previous["messageId"],
+                        "content": [
+                            {"type": "text", "text": previous["content"][0]["text"] + update["content"][0]["text"]}
+                        ],
+                    }
+                s.stream = update
+            elif kind in {"user_message", "tool_call_update", "state_update"}:
+                s.stream = None
             if update["sessionUpdate"] == "state_update":
                 s.state = update
             else:
-                s.history.append(update)
+                s.remember(update)
             await self.notify(sid, update)
 
     async def _send(self, session_id: str, update: Update) -> None:

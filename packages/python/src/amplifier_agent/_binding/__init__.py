@@ -103,8 +103,8 @@ class Turn:
     async def cancel(self) -> None:
         await self._port.cancel()
 
-    async def steer(self, text: str) -> None:
-        """Insert a user correction at this turn's next model boundary."""
+    async def _steer(self, text: str) -> None:
+        """Insert an experimental ACP correction at this turn's next model boundary."""
         await self._port.steer(text)
 
 

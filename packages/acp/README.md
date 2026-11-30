@@ -31,10 +31,10 @@ Tool announcements and permission requests carry matching resolved tool identiti
 The capability explicitly declares direct tool arguments; see the
 [ACP reference](https://github.com/microsoft/amplifier-agent/blob/main/docs/acp/reference.md#tool-calls).
 
-## Negotiated v2 sessions
+## Experimental v2 sessions
 
-When the Python binding provides `Turn.steer`, clients can negotiate v2. Check the `protocolVersion` in the
-`initialize` result: a binding without steering selects v1. On v2, `session/prompt` returns a `messageId`
+ACP uses a private binding hook for experimental steering, not a public Python `Turn` operation. Check the
+`protocolVersion` in the `initialize` result: a binding without the hook selects v1. On v2, `session/prompt` returns a `messageId`
 when input is inserted, not when work finishes. Match that ID to the `user_message` update; wait for
 `state_update` with `state: "idle"` and inspect `stopReason` for the outcome. Another prompt during work
 steers the active turn. Retry the same submission with the same `idempotencyKey` to avoid inserting it twice.

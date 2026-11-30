@@ -23,6 +23,10 @@ def assert_public(value):
             assert_public(member)
 
 
+def test_turn_has_no_public_steering_method():
+    assert not hasattr(sdk.Turn, "steer")
+
+
 def test_sdk_records_are_distinct_from_engine_values():
     for name in sdk.__all__:
         value = getattr(sdk, name)

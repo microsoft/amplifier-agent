@@ -10,6 +10,13 @@ import pytest
 INIT = {"protocolVersion": 2, "info": {"name": "editor", "version": "1"}}
 
 
+async def test_without_private_steering_negotiates_v1(connect, monkeypatch):
+    monkeypatch.delattr(Turn, "_steer")
+    async with connect() as (client, _):
+        result = await client._conn.send_request("initialize", INIT)
+        assert result["protocolVersion"] == 1
+
+
 async def test_durable_reconnect_and_terminal_error(connect, monkeypatch, tmp_path):
     from tests.support.engine import provision
 
@@ -84,8 +91,11 @@ async def test_real_turn_consumes_correction(connect, monkeypatch, tmp_path, del
     monkeypatch.setenv("AMPLIFIER_AGENT_APPROVALS", "allow")
     async with asyncio.timeout(20), connect() as (client, recorder):
         rpc = client._conn
-        assert (await rpc.send_request("initialize", INIT))["protocolVersion"] == 2
-        session = await rpc.send_request("session/new", {"cwd": str(tmp_path)})
+        init = {**INIT, "_meta": {"com.microsoft.amplifier.durable-sessions": True}}
+        assert (await rpc.send_request("initialize", init))["protocolVersion"] == 2
+        cwd = {"cwd": str(tmp_path)}
+        opened = await rpc.send_request("session/new", cwd)
+        session = {"sessionId": opened["sessionId"]}
 
         def prompt(text):
             return rpc.send_request("session/prompt", {**session, "prompt": [{"type": "text", "text": text}]})
@@ -124,6 +134,25 @@ async def test_real_turn_consumes_correction(connect, monkeypatch, tmp_path, del
         ]
         assert states == ["running", "idle"]
 
+        def messages(recorder):
+            transcript = {}
+            for envelope in recorder.wire:
+                update = envelope.get("params", {}).get("update", {})
+                if update.get("sessionUpdate") in {"user_message", "agent_message", "agent_thought"}:
+                    transcript[update["messageId"]] = update
+            return list(transcript.values())
+
+        live = messages(recorder)
+        assert [m["content"][0]["text"] for m in live if m["sessionUpdate"] == "user_message"] == [
+            "Start work",
+            correction,
+        ]
+    async with connect() as (client, recorder):
+        await client._conn.send_request("initialize", init)
+        await client._conn.send_request("session/resume", {**session, **cwd, "replayFrom": {"type": "start"}})
+        assert messages(recorder) == live
+        await client._conn.send_request("session/close", session)
+
 
 @pytest.mark.parametrize("stop", ["session/cancel", "session/close"])
 async def test_insert_retry_replay_and_stop(connect, monkeypatch, tmp_path, stop):
@@ -148,7 +177,7 @@ async def test_insert_retry_replay_and_stop(connect, monkeypatch, tmp_path, stop
     async def cancel(self):
         finished.set()
 
-    monkeypatch.setattr(Turn, "steer", steer, raising=False)
+    monkeypatch.setattr(Turn, "_steer", steer)
     monkeypatch.setattr(Turn, "cancel", cancel)
     monkeypatch.setattr(Session, "start_turn", start_turn)
     monkeypatch.setattr(V2Agent, "_run", run)

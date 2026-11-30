@@ -707,7 +707,7 @@ async def serve(output: asyncio.StreamWriter | None = None, incoming: asyncio.St
             requested = params.get("protocolVersion") if isinstance(params, dict) else None
             if type(requested) is not int or not 0 <= requested <= 65535:
                 raise RequestError.invalid_params()
-            supports_v2 = callable(getattr(Turn, "steer", None))
+            supports_v2 = callable(getattr(Turn, "_steer", None))
             if not requested:
                 raise RequestError(
                     -32022,
