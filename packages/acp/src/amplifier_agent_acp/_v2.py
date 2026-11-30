@@ -112,12 +112,18 @@ class Live:
             db.execute("CREATE TABLE IF NOT EXISTS updates (turn TEXT, id TEXT UNIQUE, body TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS complete_turns (turn TEXT PRIMARY KEY)")
             db.execute("CREATE TABLE IF NOT EXISTS prompts (key TEXT PRIMARY KEY, message TEXT)")
+            db.execute("CREATE TABLE IF NOT EXISTS turn_order (turn TEXT PRIMARY KEY)")
+            with db:
+                db.execute(
+                    "INSERT OR IGNORE INTO turn_order SELECT turn FROM updates GROUP BY turn ORDER BY min(rowid)"
+                )
         return cls(held, journal=path)
 
     def remember(self, entry: Wire, key: str | None = None) -> None:
         mid = entry.get("messageId")
         if self.journal is not None and self.turn_id is not None:
             with contextlib.closing(sqlite3.connect(self.journal)) as db, db:
+                db.execute("INSERT OR IGNORE INTO turn_order VALUES (?)", (self.turn_id,))
                 db.execute(
                     "INSERT INTO updates VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET body=excluded.body",
                     (self.turn_id, mid, json.dumps(entry)),
@@ -128,6 +134,11 @@ class Live:
             self.history[-1] = entry
         else:
             self.history.append(entry)
+
+    def withdraw(self, key: str | None) -> None:
+        if key is not None and self.journal is not None:
+            with contextlib.closing(sqlite3.connect(self.journal)) as db, db:
+                db.execute("DELETE FROM prompts WHERE key=? AND message IS NULL", (key,))
 
 
 class V2Agent(AcpAgent):
@@ -197,7 +208,23 @@ class V2Agent(AcpAgent):
                     s = Live.durable(held)
                     assert s.journal is not None
                     with contextlib.closing(sqlite3.connect(s.journal)) as db:
+                        committed_ids = {record.turn_id for record in held.session.history}
+                        interrupted: list[Wire] = []
+                        before: dict[str, list[Wire]] = {}
+                        for (tid,) in db.execute("SELECT turn FROM turn_order ORDER BY rowid"):
+                            if tid in committed_ids:
+                                before[tid], interrupted = interrupted, []
+                            else:
+                                for (body,) in db.execute(
+                                    "SELECT body FROM updates WHERE turn=? ORDER BY rowid", (tid,)
+                                ):
+                                    entry = json.loads(body)
+                                    if entry["sessionUpdate"] == "user_message":
+                                        interrupted.append(
+                                            {**entry, "_meta": {"com.microsoft.amplifier.interrupted": True}}
+                                        )
                         for record in held.session.history:
+                            s.history.extend(before.get(record.turn_id, []))
                             key = (record.turn_id,)
                             saved = [
                                 json.loads(body)
@@ -219,6 +246,7 @@ class V2Agent(AcpAgent):
                                     )
                                     db.execute("INSERT INTO complete_turns VALUES (?)", key)
                             s.history.extend(saved)
+                        s.history.extend(interrupted)
                     self.live[sid] = s
         if method == "session/list":
             cwd = params.get("cwd")
@@ -352,6 +380,11 @@ class V2Agent(AcpAgent):
                 s.echo_done = ready
                 try:
                     await turn._steer(text)
+                except asyncio.CancelledError:
+                    ready.set()
+                    # The engine returns normally if insertion already won the cancellation race.
+                    s.withdraw(key)
+                    raise
                 except (AgentError, RuntimeError):
                     ready.set()
                     # The binding signals a turn that ended before insertion. Drain its final updates first.
@@ -367,9 +400,7 @@ class V2Agent(AcpAgent):
                 try:
                     turn = await s.held.session.start_turn(TurnInput([TextPart(text)]))
                 except AgentError as error:
-                    if key is not None and s.journal is not None:
-                        with contextlib.closing(sqlite3.connect(s.journal)) as db, db:
-                            db.execute("DELETE FROM prompts WHERE key=? AND message IS NULL", (key,))
+                    s.withdraw(key)
                     raise request_error(error) from None
                 s.held.turn = turn
                 if s.journal is not None:

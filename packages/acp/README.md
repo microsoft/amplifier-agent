@@ -51,6 +51,9 @@ and stdio or HTTP `mcpServers`. After reconnecting, negotiate again and call `se
 stored `sessionId`, `cwd` and workspace options. Add `replayFrom: {"type":"start"}` to rebuild the transcript
 from stored turns. `session/list` with `cwd` lists durable sessions in that directory. Closing releases the
 handle. A retry in the same durable session returns the original message ID, even after reconnecting.
+If the engine did not commit a turn, replay includes its acknowledged user messages with
+`_meta["com.microsoft.amplifier.interrupted"]: true`, not its unfinished output or tool activity.
+Cancelling a steering request before insertion releases its key for retry.
 If the face stopped between reserving a key and recording acceptance, it reports an unknown outcome
 instead of running the prompt again. Inspect the transcript and any tool effects before using a new key.
 Sessions created with older versions have no saved keys for submissions made before this feature.

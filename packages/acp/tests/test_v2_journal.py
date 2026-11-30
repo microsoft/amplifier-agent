@@ -45,6 +45,10 @@ async def test_resume_repairs_unmarked_journal_once(connect, monkeypatch, tmp_pa
             "messageId": "edit",
         }
         db.execute("INSERT INTO updates VALUES (?, ?, ?)", (turn, "edit", json.dumps(correction)))
+        interrupted = {**correction, "messageId": "orphan"}
+        db.execute("INSERT INTO updates VALUES (?, ?, ?)", ("lost", "orphan", json.dumps(interrupted)))
+        db.execute("INSERT INTO updates VALUES (?, NULL, ?)", ("lost", announcement))
+        db.execute("INSERT INTO prompts VALUES ('accepted', 'orphan')")
 
     async def resume():
         async with connect() as (client, recorder):
@@ -56,6 +60,9 @@ async def test_resume_repairs_unmarked_journal_once(connect, monkeypatch, tmp_pa
                 await client._conn.send_request(
                     "session/prompt", {"sessionId": sid, "prompt": prompt, "idempotencyKey": "interrupted"}
                 )
+            assert await client._conn.send_request(
+                "session/prompt", {"sessionId": sid, "prompt": interrupted["content"], "idempotencyKey": "accepted"}
+            ) == {"messageId": "orphan"}
             await client._conn.send_request("session/close", {"sessionId": sid})
             return [
                 u
@@ -71,8 +78,10 @@ async def test_resume_repairs_unmarked_journal_once(connect, monkeypatch, tmp_pa
         "user_message",
         "tool_call_update",
         "agent_message",
+        "user_message",
     ]
-    first, call, edit, settlement, answer = updates
+    first, call, edit, settlement, answer, orphan = updates
+    assert orphan == {**interrupted, "_meta": {"com.microsoft.amplifier.interrupted": True}}
     assert first["messageId"] == mid
     assert first["content"] == prompt
     assert call == json.loads(announcement)

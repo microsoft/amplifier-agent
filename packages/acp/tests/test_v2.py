@@ -271,3 +271,47 @@ async def test_insert_retry_replay_and_stop(connect, monkeypatch, tmp_path, stop
         assert inserted == ["first", "second"]
         await rpc.send_request("session/close", session)
         assert await rpc.send_request("session/list", {}) == {"sessions": []}
+
+
+async def test_durable_retry_after_steering_withdrawal(connect, monkeypatch, tmp_path):
+    from tests.support.engine import provision
+
+    provision(monkeypatch, [{"text": "ok"}])
+    waiting, withdrawn = asyncio.Event(), asyncio.Event()
+    original_run = V2Agent._run
+
+    async def hold_drain(self, sid, held, turn):
+        await withdrawn.wait()
+        return await original_run(self, sid, held, turn)
+
+    async def pending(self, text):
+        waiting.set()
+        try:
+            await asyncio.Future()
+        finally:
+            withdrawn.set()
+
+    monkeypatch.setattr(Turn, "_steer", pending)
+    monkeypatch.setattr(V2Agent, "_run", hold_drain)
+    init = {**INIT, "_meta": {"com.microsoft.amplifier.durable-sessions": True}}
+    cwd = {"cwd": str(tmp_path)}
+    async with asyncio.timeout(15), connect() as (client, _):
+        rpc = client._conn
+        await rpc.send_request("initialize", init)
+        sid = (await rpc.send_request("session/new", cwd))["sessionId"]
+        prompt = {"sessionId": sid, "prompt": [{"type": "text", "text": "start"}]}
+        await rpc.send_request("session/prompt", prompt)
+        retry = {**prompt, "prompt": [{"type": "text", "text": "correction"}], "idempotencyKey": "retry"}
+        task = asyncio.create_task(rpc.send_request("session/prompt", retry))
+        await waiting.wait()
+        await rpc.send_request("session/close", {"sessionId": sid})
+        with pytest.raises(RequestError) as error:
+            await task
+        assert error.value.code == -32800
+    async with connect() as (client, recorder):
+        rpc = client._conn
+        await rpc.send_request("initialize", init)
+        await rpc.send_request("session/resume", {**cwd, "sessionId": sid})
+        mid = (await rpc.send_request("session/prompt", retry))["messageId"]
+        await recorder.until(lambda m: m.get("params", {}).get("update", {}).get("messageId") == mid)
+        assert await rpc.send_request("session/prompt", retry) == {"messageId": mid}
