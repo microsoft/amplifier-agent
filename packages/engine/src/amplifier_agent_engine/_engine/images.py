@@ -300,13 +300,18 @@ async def reported_capabilities(provider: Any, model: str) -> frozenset[str] | N
     """The capabilities the provider reports for ``model``, or None when it reports nothing.
 
     Providers with an installed capability table answer from it without network work.
-    Others answer from their model listing; a failed listing, incompatible selector
-    metadata, or omitted model/capabilities reports nothing. Unlike discovery, this
-    is optional evidence: unknown does not prevent a native image refusal.
+    Ollama answers from the server's model details. Others answer from their model
+    listing; a failed listing, incompatible selector metadata, or omitted
+    model/capabilities reports nothing. Unlike discovery, this is optional evidence:
+    unknown does not prevent a native image refusal.
     """
     table = _capability_table(provider)
     if table is not None:
         return table(model)
+    from amplifier_module_provider_ollama import OllamaProvider
+
+    if isinstance(provider, OllamaProvider):
+        return await _ollama_capabilities(provider, model)
     list_models = getattr(provider, "list_models", None)
     if not callable(list_models):
         return None
@@ -324,6 +329,22 @@ async def reported_capabilities(provider: Any, model: str) -> frozenset[str] | N
             # ModelInfo defaults to []; an empty list is no capability evidence,
             # not an explicit statement that this model cannot accept images.
             return frozenset(capabilities) if isinstance(capabilities, list) and capabilities else None
+    return None
+
+
+async def _ollama_capabilities(provider: Any, model: str) -> frozenset[str] | None:
+    # The provider replaces images with a text notice when these capabilities omit
+    # "vision", so any reported list is evidence, as it is for the provider.
+    # https://docs.ollama.com/api/show
+    try:
+        info = await asyncio.wait_for(provider.client.show(model), LISTING_SECONDS)
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        return None
+    capabilities = getattr(info, "capabilities", None)
+    if isinstance(capabilities, list) and all(isinstance(capability, str) for capability in capabilities):
+        return frozenset(capabilities)
     return None
 
 

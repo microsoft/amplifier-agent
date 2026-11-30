@@ -106,6 +106,9 @@ WINDOWS_NO_GIT_BASH = (
 # bounds only moving it into the buffers, not waiting for descendants that keep the pipes open.
 DRAIN_SECONDS = 0.25
 
+# The shell starts suspended so it joins its job before it can start a child.
+CREATE_SUSPENDED = 0x00000004
+
 
 def windows_git_bash() -> str | None:
     """Locate Git Bash, skipping the WSL launchers that usually shadow it on PATH."""
@@ -185,14 +188,11 @@ class _Capture:
 def bash_tool(
     runtime: Any, *, directory: Path | None = None, stdin: str | None = None, environment: dict[str, str] | None = None
 ) -> RegisteredTool:
-    from amplifier_module_tool_bash import (
-        BashTool,
-        _assign_to_windows_job,
-        _cleanup_process_tree,
-        _spawn_descendant_sweep,
-    )
+    from amplifier_module_tool_bash import BashTool, _cleanup_process_tree
 
     is_windows = sys.platform == "win32"
+    if is_windows:
+        from amplifier_module_tool_bash import _assign_and_resume_windows_process, _close_windows_command_job
     working_directory = str(directory or runtime.config.working_directory)
 
     def variables() -> dict[str, str]:
@@ -242,13 +242,16 @@ def bash_tool(
 
             async def stop(process: asyncio.subprocess.Process) -> None:
                 if is_windows:
-                    # Git Bash's bash.exe is a launcher for the real shell, so killing the
-                    # launcher alone leaves the command running with the pipes open.
-                    subprocess.run(
-                        ["taskkill", "/F", "/T", "/PID", str(process.pid)],
-                        capture_output=True,
-                        check=False,
-                    )
+                    # The command's own job holds every process it started. Without one, end the tree
+                    # by parent process: Git Bash's bash.exe is a launcher for the real shell, so
+                    # killing the launcher alone leaves the command running with the pipes open.
+                    job = getattr(process, "_tool_bash_command_job", None)
+                    if job is None or not job.terminate():
+                        subprocess.run(
+                            ["taskkill", "/F", "/T", "/PID", str(process.pid)],
+                            capture_output=True,
+                            check=False,
+                        )
                     return
                 # Readers own the pipes, so the module's cleanup must not reap them as well.
                 cleanup = asyncio.create_task(
@@ -279,8 +282,18 @@ def bash_tool(
                     cwd=cwd,
                     env=env,
                     start_new_session=not is_windows,
+                    creationflags=CREATE_SUSPENDED if is_windows else 0,
                 )
-                return asyncio.subprocess.Process(transport, protocol, loop), protocol, transport
+                process = asyncio.subprocess.Process(transport, protocol, loop)
+                if is_windows:
+                    # No await before this returns: the transport holds the process handle, so the
+                    # pid cannot be reused before the shell joins its job and resumes.
+                    try:
+                        _assign_and_resume_windows_process(process)
+                    except BaseException:
+                        transport.close()
+                        raise
+                return process, protocol, transport
 
             creation = asyncio.create_task(spawn())
             try:
@@ -298,16 +311,17 @@ def bash_tool(
                         await asyncio.wait([protocol.exited], timeout=DRAIN_SECONDS)
                     finally:
                         transport.close()
+                        if is_windows:
+                            _close_windows_command_job(process)
                 raise
-            if is_windows:
-                _assign_to_windows_job(process.pid)
-                _spawn_descendant_sweep(process.pid)
             captures = (_Capture(process.stdout), _Capture(process.stderr))
             readers = [capture.reader for capture in captures]
             feeding = asyncio.create_task(self._feed(process.stdin))
 
             def collected() -> tuple[bytes, bytes]:
                 feeding.cancel()
+                if is_windows:
+                    _close_windows_command_job(process)
                 runtime.pipe_drains.adopt(readers, transport)
                 stdout, stderr = (capture.take() for capture in captures)
                 return stdout, stderr

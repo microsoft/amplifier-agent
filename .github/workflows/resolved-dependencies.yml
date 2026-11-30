@@ -1,0 +1,43 @@
+name: Resolved dependencies
+
+# The engine declares most dependencies without a revision, so a new install resolves the latest
+# of each. This runs the Python tests against that resolution instead of uv.lock.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-22.04, macos-15]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@0a73d6eb01c0201c8fc84847d0f4425b704ad66d
+        with:
+          version: "0.12.9"
+          python-version: "3.12.14"
+          enable-cache: false
+      - name: Resolve the latest dependencies
+        run: |
+          uv lock --upgrade
+          git diff --stat uv.lock
+      - name: Install
+        run: uv sync --frozen --all-packages
+      - name: Test the Python packages and the HTTP and ACP faces
+        run: uv run --frozen --no-sync python -m pytest

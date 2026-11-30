@@ -256,7 +256,10 @@ async def test_cancelled_shell_drains_process_and_reports_unknown(monkeypatch, t
                 "tool": {
                     "name": "bash",
                     "arguments": {
-                        "command": "printf started > effect.txt; sleep 20; printf late > late.txt",
+                        "command": (
+                            "printf started > effect.txt; "
+                            "(sleep 2; printf late > child-late.txt) & sleep 2; printf late > late.txt"
+                        ),
                     },
                 }
             }
@@ -277,7 +280,9 @@ async def test_cancelled_shell_drains_process_and_reports_unknown(monkeypatch, t
     results = [event.payload.resolution for event in events if event.type == "tool_result"]
     assert len(results) == 1
     assert results[0].outcome == "unknown"
+    await asyncio.sleep(2)
     assert not (tmp_path / "late.txt").exists()
+    assert not (tmp_path / "child-late.txt").exists()
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX process groups")

@@ -2,35 +2,28 @@
 
 ## Unreleased
 
+## 0.31.0 (2026-11-30)
+
 ### Breaking
 
-- The implicit `openai` model for new sessions changes from `gpt-6.1-sol` to
-  `gpt-6.2-sol`, by the 2026-11-18 owner-ratified
-  [host-config amendment](contracts/host-config.v1.md#changelog).
-  Explicit selections and resumed sessions retain their saved model and effort.
-  To retain the previous model for
-  new sessions, set `model="gpt-6.1-sol"` in `AgentOptions`,
-  `AMPLIFIER_AGENT_MODEL=gpt-6.1-sol`, or `"model": "gpt-6.1-sol"` in host
-  configuration.
-  With no model pinned, an explicit effort outside the new model's documented
-  registry (including `high`) fails locally with `selector_rejected` before
-  dispatch. Choose `low` or `medium`, or pin `gpt-6.1-sol` to retain `high`.
-  Named efforts and saved intent are never silently lowered or rewritten.
+- New `openai` sessions default to `gpt-6.2-sol` instead of `gpt-6.1-sol`. Explicit and resumed selections keep their
+  model. To keep the old default, set `model` to `gpt-6.1-sol`. See [configuration](docs/configuration.md).
+- `openai` and `azure-openai` list and accept only the reasoning efforts the provider allows for each model. An effort
+  listed before may now fail `selector_rejected`. `openai-chatgpt` keeps its own checks.
+- OpenAI images need a known image model on the standard `https://api.openai.com/v1` endpoint. Elsewhere, a turn with
+  images fails `image_unsupported` instead of sending the model a text notice. See [providers](docs/providers.md).
+- A call to a tool the request did not offer no longer ends the turn. Under the default `tool_error_policy` of
+  `"continue"`, the model receives a "not found" result and the turn continues, with no tool events for the call. Under
+  `"stop"`, the turn ends `provider_failed` as before, and its details list the `offered` tools. See
+  [tools](docs/concepts/tools.md).
 
-- `openai` and `azure-openai` advertise and validate exact provider-owned effort
-  policies, correcting overly broad older advertised sets. Explicit model pins
-  are preserved, but do not guarantee acceptance of every formerly advertised
-  effort. `openai-chatgpt` retains its own channel's pro restriction and forwards
-  other registered efforts for subscription-backend validation, rather than
-  applying the API channel's restrictions.
+### Fixed
 
-- OpenAI images require a provider-known image model and the standard
-  `https://api.openai.com/v1` endpoint. On custom OpenAI endpoints, Azure OpenAI,
-  or unqualified models, image input now fails `image_unsupported` instead of
-  silently reaching the model as a text notice. Known input or history images
-  fail at turn admission; images first returned by a tool fail in `terminal`
-  before another request. Use `session.set_model` to select a supported provider
-  and model. Images already in session history remain after a model switch.
+- Start agents with `amplifier-module-tool-bash` at `bf36c12` or later, which failed with "The installed execution
+  dependencies could not be initialized." On Windows, a command's time limit or cancellation now ends every process
+  it started.
+- Fail a turn with images on an Ollama model that does not report `vision` with `image_unsupported`, instead of sending
+  the model a text notice.
 
 ## 0.30.2 (2026-11-18)
 

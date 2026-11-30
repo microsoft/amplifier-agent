@@ -463,6 +463,7 @@ async def test_inline_skill_tool_restrictions_expire_without_widening_delegation
     skill = write_skill(tmp_path, hooks=hooks, **extra)
     script = ([] if automatic else [invoke("load_skill", name="review")]) + [
         invoke("write_file", file_path=str(tmp_path / "forbidden"), content="forbidden"),
+        {"text": "Done"},
     ]
     factories = provision(monkeypatch, script)
     async with (
@@ -470,11 +471,12 @@ async def test_inline_skill_tool_restrictions_expire_without_widening_delegation
         await agent.create_session(SessionOptions(persistence="ephemeral")) as session,
     ):
         stream = await events(session)
-    assert stream[-1].payload.state == "failure"
-    assert stream[-1].payload.error.code == "provider_failed"
+    assert stream[-1].payload.state == "success", stream[-1].payload.error
     assert not (tmp_path / "forbidden").exists()
-    assert {tool["name"] for tool in factories[0].requests[-1]["tools"]} == {"bash"}
+    assert {tool["name"] for tool in factories[0].requests[-2]["tools"]} == {"bash"}
     assert not any(call.name == "write_file" for call in paired(stream)[0])
+    rejected = [message for message in factories[0].requests[-1]["messages"] if message["role"] == "tool"]
+    assert rejected[-1]["content"] == "Error: Tool 'write_file' not found"
 
 
 @pytest.mark.parametrize("block", [False, True])

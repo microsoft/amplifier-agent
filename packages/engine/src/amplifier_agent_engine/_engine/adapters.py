@@ -414,12 +414,18 @@ class ProviderAdapter:
                     )
                 self.runtime._call_ids.add(call.id)
                 if call.name not in available:
+                    # A call the request did not offer has no source and runs nothing, so it emits no
+                    # tool event. The model receives a correlated "not found" result instead.
+                    if self.runtime.config.tool_error_policy == "continue":
+                        self.runtime.unoffered_calls.add(call.id)
+                        continue
                     raise AgentError(
                         "provider_failed",
                         "provider",
-                        "The provider requested an undeclared tool.",
-                        "Configure the requested tool or correct the provider response.",
-                        details={"tool": call.name},
+                        f"The model requested the tool {call.name!r}, which the request did not offer.",
+                        'Offer that tool, or set tool_error_policy to "continue" so the model can choose an offered '
+                        "tool.",
+                        details={"tool": call.name, "offered": sorted(tool.name for tool in request.tools or [])},
                     )
                 if not isinstance(call.arguments, dict):
                     raise AgentError(
@@ -507,6 +513,11 @@ class CallerToolAdapter:
                 )
                 observer.fail(error)
                 raise PolicyStop()
+            if call_id in self.runtime.unoffered_calls:
+                # Registered but not offered in this request: answer as the loop does for an unknown name.
+                text = f"Error: Tool '{self.name}' not found"
+                self.runtime.tool_texts[call_id] = text
+                return ToolResult(success=False, output=text, error={"message": text})
             correlated = self.runtime.correlate(call_id)
             resolution = await self.runtime.call_tool(self.tool, correlated, arguments)
             parts = observer.tool_parts.get(correlated) if resolution.outcome == "completed" else None
@@ -677,6 +688,7 @@ class AmplifierRuntime:
         self._delegate_slots = asyncio.Semaphore(4)
         self._call_prefix = ""
         self._call_ids: set[str] = set()
+        self.unoffered_calls: set[str] = set()
         # The text the model reads for each settled tool call, by the loop's call id, until its tool:post.
         self.tool_texts: dict[str, str] = {}
         self.skill_hooks = HookScope(self)
@@ -1002,6 +1014,7 @@ class AmplifierRuntime:
         self.skill_hooks.begin(self.inherited_skill_hooks)
         self.context.skill_context.clear()
         self._call_ids.clear()
+        self.unoffered_calls.clear()
         self.core.coordinator.cancellation.reset()
         self._turn_start = len(await self.context.get_messages())
         entry = self.context.prepare(input)

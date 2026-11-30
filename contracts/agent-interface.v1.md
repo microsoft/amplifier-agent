@@ -458,6 +458,12 @@ executors, skill guard rejection or failure, and accepted cancellation retain th
 terminal semantics, and approvals resolve as section 7 defines under either policy.
 Recovery never bypasses a guard.
 
+A model request for a tool the request did not offer has no source and never runs, so
+it emits no tool events. With `"continue"`, the model receives a correlated tool result
+saying the tool was not found, and the same turn continues. With `"stop"`, the turn
+ends as `failure` with `provider_failed`, whose details name the requested `tool` and
+the `offered` tools.
+
 An uncertain outcome is passed through as uncertain. The engine MUST NOT retry an
 effect that may already have landed, MUST NOT claim it was rolled back, and ignores
 resolutions that arrive after the call is settled.
@@ -757,3 +763,8 @@ Dated, owner-ratified amendments only.
   absent (section 2), with the `host-config.v1` amendment of the same date. Every agent
   has the `amplifier-smart-tools` skill and a description of smart tools unless
   `smart_tools` is false. This settles the backlogged smart-tool vocabulary item.
+- 2026-11-30: Breaking, by owner ratification: a model request for a tool the request did
+  not offer emits no tool events, returns to the model as a correlated "not found" tool
+  result under `"continue"`, and ends the turn `provider_failed` under `"stop"`, with the
+  requested and offered tool names in its details (section 6). It no longer ends the turn
+  under `"continue"`.

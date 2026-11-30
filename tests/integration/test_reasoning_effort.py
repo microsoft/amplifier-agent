@@ -194,7 +194,7 @@ async def test_openai_selection_and_effort_survive_resume_on_the_wire(tmp_path, 
 
 
 @pytest.mark.parametrize("layer", ["options", "environment", "file"])
-@pytest.mark.parametrize("effort", ["none", "minimal", "high", "xhigh", "max"])
+@pytest.mark.parametrize("effort", ["none", "minimal"])
 async def test_unset_model_rejects_an_explicit_unsupported_effort_without_dispatch(monkeypatch, host, layer, effort):
     requests = []
     async with socket_server(provider_service("openai", requests)) as url:
@@ -225,7 +225,7 @@ async def test_unset_model_rejects_an_explicit_unsupported_effort_without_dispat
 
 
 @pytest.mark.parametrize("model", ["gpt-6.2-astra", "gpt-6.2-sol"])
-@pytest.mark.parametrize("effort", ["none", "minimal", "high", "xhigh", "max"])
+@pytest.mark.parametrize("effort", ["none", "minimal"])
 async def test_unadvertised_gpt_6_2_efforts_are_rejected_without_a_request(model, effort):
     requests = []
     async with socket_server(provider_service("openai", requests)) as url:

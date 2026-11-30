@@ -189,11 +189,16 @@ async def test_unreported_ollama_image_capability_is_decided_by_native_response(
     async def tags(request):
         return JSONResponse({"models": [{"model": model, "name": model}]})
 
+    async def show(request):
+        # Ollama servers before capability reporting omit the field.
+        return JSONResponse({"model_info": {"general.architecture": "llama", "llama.context_length": 32768}})
+
     async def refuse(request):
         requests.append(await request.json())
         return JSONResponse({"error": f"{model} does not support images"}, status_code=400)
 
     service.routes.insert(0, Route("/api/tags", tags))
+    service.routes.insert(0, Route("/api/show", show, methods=["POST"]))
     if not accepts_images:
         service.routes.insert(0, Route("/api/chat", refuse, methods=["POST"]))
     async with socket_server(service) as url:
@@ -216,6 +221,42 @@ async def test_unreported_ollama_image_capability_is_decided_by_native_response(
         assert result.state == "failure"
         assert result.error is not None
         assert result.error.code == "image_unsupported"
+
+
+@pytest.mark.parametrize("vision", [False, True])
+async def test_reported_ollama_image_capability_decides_before_dispatch(monkeypatch, vision):
+    model = "llava:7b"
+    requests = []
+    service = compatible_service("ollama", requests)
+    capabilities = ["completion", "vision"] if vision else ["completion", "tools"]
+
+    async def show(request):
+        return JSONResponse(
+            {
+                "model_info": {"general.architecture": "llama", "llama.context_length": 32768},
+                "capabilities": capabilities,
+            }
+        )
+
+    service.routes.insert(0, Route("/api/show", show, methods=["POST"]))
+    async with socket_server(service) as url:
+        credentials(monkeypatch, "ollama", url)
+        async with (
+            await create_agent(AgentOptions(provider="ollama", model=model)) as agent,
+            await agent.create_session(SessionOptions(persistence="ephemeral")) as session,
+        ):
+            value = TurnInput([ImagePart(media_type="image/png", data=PNG)])
+            if vision:
+                result = await session.run(value)
+                assert result.state == "success", result.error
+                assert requests[0]["messages"][-1]["images"] == [PNG]
+            else:
+                with pytest.raises(AgentError) as caught:
+                    await session.start_turn(value)
+                assert caught.value.code == "image_unsupported"
+                assert caught.value.details == {"provider": "ollama", "model": model}
+                assert requests == []
+    assert "[Image unavailable" not in json.dumps(requests)
 
 
 async def test_chatgpt_discovery_uses_live_account_catalog_without_recommendation_filter(monkeypatch):

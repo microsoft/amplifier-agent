@@ -90,16 +90,17 @@ async def test_a_delegated_model_chooses_its_own_editor(monkeypatch):
 
 async def test_a_call_to_the_editor_not_offered_runs_nothing(monkeypatch, tmp_path):
     (tmp_path / "notes.txt").write_text("before\n")
-    provision(
+    probe = provision(
         monkeypatch,
         [call("edit_file", file_path="notes.txt", old_string="before", new_string="after"), {"text": "Done"}],
     )
     async with await create_agent(options("openai", "gpt-6.1-sol", working_directory=tmp_path)) as agent:
         events = await run_once(agent)
-    assert events[-1].payload.state == "failure"
-    assert events[-1].payload.error.code == "provider_failed"
-    assert not any(event.type == "tool_call" for event in events)
+    assert events[-1].payload.state == "success", events[-1].payload.error
+    assert not any(event.type in {"tool_call", "tool_result"} for event in events)
     assert (tmp_path / "notes.txt").read_text() == "before\n"
+    (message,) = [message for message in probe.requests[1]["messages"] if message["role"] == "tool"]
+    assert message["content"] == "Error: Tool 'edit_file' not found"
 
 
 async def test_one_patch_updates_and_adds_files_in_the_working_directory(monkeypatch, tmp_path):
