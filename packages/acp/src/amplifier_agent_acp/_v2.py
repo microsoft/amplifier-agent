@@ -331,6 +331,8 @@ class V2Agent(AcpAgent):
             turn = s.held.turn
             ready = asyncio.Event()
             if turn is not None:
+                if not text.strip():
+                    raise RequestError.invalid_params()
                 s.echo_done = ready
                 try:
                     await turn._steer(text)

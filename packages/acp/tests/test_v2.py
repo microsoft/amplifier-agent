@@ -125,6 +125,8 @@ async def test_real_turn_consumes_correction(connect, monkeypatch, tmp_path, del
 
         await prompt("Start work")
         await entered.wait()
+        with pytest.raises(RequestError) as invalid:
+            await prompt(" \t\n")
         queued = asyncio.Event()
         from amplifier_module_loop_streaming.steering import SteeringQueue
 
@@ -143,6 +145,7 @@ async def test_real_turn_consumes_correction(connect, monkeypatch, tmp_path, del
         finally:
             release.set()
         await submission
+        assert invalid.value.code == -32602
         await recorder.until(lambda m: m.get("params", {}).get("update", {}).get("stopReason") == "end_turn")
         parent = probes[0].requests
         assert len(parent) == 2
