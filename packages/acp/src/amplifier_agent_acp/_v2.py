@@ -16,7 +16,6 @@ from acp.connection import Connection
 from acp.experimental.v2 import schema
 from acp.schema import HttpMcpServer, McpServerStdio, PermissionOption, RequestPermissionResponse, ToolCallUpdate
 from amplifier_agent import AgentError, AgentOptions, TextPart, Turn, TurnInput
-from amplifier_agent._binding._factory import sessions_directory
 
 from amplifier_agent_acp._agent import AcpAgent, McpServers, _directory, _Held
 from amplifier_agent_acp._approval_policy import instance_owner, negotiated
@@ -51,6 +50,40 @@ def _config(data: Wire) -> Wire:
     return data
 
 
+def _reconcile(saved: list[Wire], committed: list[Wire]) -> list[Wire]:
+    """Keep the observed wire order; append only the activity the drain had not delivered."""
+    messages = {"agent_message", "agent_thought"}
+    # Corrections can split one engine activity across several wire IDs. Conversely,
+    # adjacent reasoning blocks can share a wire ID. Match text, not message counts.
+    seen = {kind: "".join(e["content"][0]["text"] for e in saved if e["sessionUpdate"] == kind) for kind in messages}
+    offsets = dict.fromkeys(messages, 0)
+    has_prompt = any(e["sessionUpdate"] == "user_message" for e in saved)
+    tools = {(e["toolCallId"], e.get("status")) for e in saved if e["sessionUpdate"] == "tool_call_update"}
+    result = saved.copy()
+    for entry in committed:
+        kind = entry["sessionUpdate"]
+        if kind == "user_message" and has_prompt:
+            # The journal has the original blocks and ID, not the engine's flattened input.
+            continue
+        if kind == "tool_call_update" and (entry["toolCallId"], entry.get("status")) in tools:
+            continue
+        if kind in messages:
+            text = entry["content"][0]["text"]
+            start = offsets[kind]
+            count = min(len(text), len(seen[kind]) - start)
+            if seen[kind].startswith(text[:count], start):
+                offsets[kind] += count
+                text = text[count:]
+            if not text:
+                continue
+            if result and result[-1]["sessionUpdate"] == kind:
+                entry = result.pop()
+                text = entry["content"][0]["text"] + text
+            entry = {**entry, "content": [{"type": "text", "text": text}]}
+        result.append(entry)
+    return result
+
+
 @dataclass
 class Live:
     held: _Held
@@ -67,13 +100,17 @@ class Live:
     journal: Path | None = None
     turn_id: str | None = None
     stream: Wire | None = None
+    echo_done: asyncio.Event | None = None
 
     @classmethod
     def durable(cls, held: _Held) -> "Live":
+        from amplifier_agent._binding._factory import sessions_directory
+
         root = sessions_directory(AgentOptions(working_directory=held.view.working_directory))
         path = root / "sessions" / held.session.info.session_id / "acp-v2.sqlite3"
         with contextlib.closing(sqlite3.connect(path)) as db:
             db.execute("CREATE TABLE IF NOT EXISTS updates (turn TEXT, id TEXT UNIQUE, body TEXT NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS complete_turns (turn TEXT PRIMARY KEY)")
         return cls(held, journal=path)
 
     def remember(self, entry: Wire) -> None:
@@ -158,16 +195,27 @@ class V2Agent(AcpAgent):
                     assert s.journal is not None
                     with contextlib.closing(sqlite3.connect(s.journal)) as db:
                         for record in held.session.history:
-                            saved = db.execute(
-                                "SELECT body FROM updates WHERE turn=? ORDER BY rowid", (record.turn_id,)
-                            ).fetchall()
-                            if saved:
-                                s.history.extend(json.loads(body) for (body,) in saved)
-                            else:
-                                for item in replay(held.view, record, sid):
-                                    entry = self._project(item)
-                                    if entry is not None:
-                                        s.history.append(entry)
+                            key = (record.turn_id,)
+                            saved = [
+                                json.loads(body)
+                                for (body,) in db.execute("SELECT body FROM updates WHERE turn=? ORDER BY rowid", key)
+                            ]
+                            if not db.execute("SELECT 1 FROM complete_turns WHERE turn=?", key).fetchone():
+                                committed = [
+                                    entry
+                                    for item in replay(held.view, record, sid)
+                                    if (entry := self._project(item)) is not None
+                                ]
+                                saved = _reconcile(saved, committed)
+                                # Persist recovered IDs and the marker together, even for pre-journal turns.
+                                with db:
+                                    db.execute("DELETE FROM updates WHERE turn=?", key)
+                                    db.executemany(
+                                        "INSERT INTO updates VALUES (?, ?, ?)",
+                                        ((record.turn_id, e.get("messageId"), json.dumps(e)) for e in saved),
+                                    )
+                                    db.execute("INSERT INTO complete_turns VALUES (?)", key)
+                            s.history.extend(saved)
                     self.live[sid] = s
         if method == "session/list":
             cwd = params.get("cwd")
@@ -281,14 +329,20 @@ class V2Agent(AcpAgent):
             if s.stopping and s.foreground:
                 await asyncio.shield(s.foreground)
             turn = s.held.turn
+            ready = asyncio.Event()
             if turn is not None:
+                s.echo_done = ready
                 try:
                     await turn._steer(text)
                 except (AgentError, RuntimeError):
+                    ready.set()
                     # The binding signals a turn that ended before insertion. Drain its final updates first.
                     if s.foreground:
                         await asyncio.shield(s.foreground)
                     turn = None
+                except BaseException:
+                    ready.set()
+                    raise
             fresh = turn is None
             if turn is None:
                 s.held.view.begin_turn()
@@ -306,8 +360,8 @@ class V2Agent(AcpAgent):
             if key is not None:
                 s.inserted[key] = mid
             # No suspension between binding acceptance and committing the ID. Install the drain before yielding.
-            ready = asyncio.Event()
             if fresh:
+                ready = asyncio.Event()
                 s.foreground = asyncio.create_task(self.drain(sid, s, turn, ready))
             try:
                 await self.emit(sid, {"sessionUpdate": "user_message", "content": blocks, "messageId": mid})
@@ -323,6 +377,12 @@ class V2Agent(AcpAgent):
         try:
             await ready.wait()
             result = await self._run(sid, s.held, turn)
+            s.stopping = True
+            if s.echo_done is not None:
+                await s.echo_done.wait()
+            if s.journal is not None and s.turn_id is not None and result.state in {"success", "cancelled"}:
+                with contextlib.closing(sqlite3.connect(s.journal)) as db, db:
+                    db.execute("INSERT INTO complete_turns VALUES (?)", (s.turn_id,))
             reason = {"success": "end_turn", "cancelled": "cancelled"}.get(result.state, "error")
             if result.error is not None:
                 failure = request_error(result.error)
@@ -334,6 +394,9 @@ class V2Agent(AcpAgent):
             logger.exception("Foreground work failed")
         finally:
             try:
+                s.stopping = True
+                if s.echo_done is not None:
+                    await s.echo_done.wait()
                 terminal: Wire = {"sessionUpdate": "state_update", "state": "idle", "stopReason": reason}
                 if self.durable and reason == "error":
                     terminal["error"] = failure.to_error_obj()
@@ -342,6 +405,7 @@ class V2Agent(AcpAgent):
                 s.held.turn = None
                 s.turn_id = None
                 s.foreground = None
+                s.echo_done = None
                 s.stopping = False
 
     async def stop(self, s: Live) -> None:

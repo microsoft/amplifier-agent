@@ -1,6 +1,8 @@
 """Exercise the v2 JSON-RPC boundary with an insertion gate instead of a provider."""
 
 import asyncio
+import importlib
+import sys
 
 from acp import RequestError
 from amplifier_agent import Session, Turn, TurnResult
@@ -11,7 +13,12 @@ INIT = {"protocolVersion": 2, "info": {"name": "editor", "version": "1"}}
 
 
 async def test_without_private_steering_negotiates_v1(connect, monkeypatch):
+    from amplifier_agent._binding import _factory
+
     monkeypatch.delattr(Turn, "_steer")
+    monkeypatch.delattr(_factory, "sessions_directory")
+    monkeypatch.delitem(sys.modules, "amplifier_agent_acp._v2")
+    importlib.import_module("amplifier_agent_acp._v2")
     async with connect() as (client, _):
         result = await client._conn.send_request("initialize", INIT)
         assert result["protocolVersion"] == 1
@@ -88,6 +95,22 @@ async def test_real_turn_consumes_correction(connect, monkeypatch, tmp_path, del
         return provider
 
     monkeypatch.setattr(assembly, "_provider_factory", factory)
+    # Let the engine finish before the accepted insertion resumes in the face.
+    drained = asyncio.Event()
+    steer, run = Turn._steer, V2Agent._run
+
+    async def delayed_echo(self, text):
+        await steer(self, text)
+        await drained.wait()
+
+    async def observe_drain(self, sid, held, turn):
+        try:
+            return await run(self, sid, held, turn)
+        finally:
+            drained.set()
+
+    monkeypatch.setattr(Turn, "_steer", delayed_echo)
+    monkeypatch.setattr(V2Agent, "_run", observe_drain)
     monkeypatch.setenv("AMPLIFIER_AGENT_APPROVALS", "allow")
     async with asyncio.timeout(20), connect() as (client, recorder):
         rpc = client._conn
@@ -133,6 +156,10 @@ async def test_real_turn_consumes_correction(connect, monkeypatch, tmp_path, del
             if m.get("params", {}).get("update", {}).get("sessionUpdate") == "state_update"
         ]
         assert states == ["running", "idle"]
+        ordered = [m["params"]["update"] for m in recorder.wire if m.get("method") == "session/update"]
+        assert next(
+            i for i, u in enumerate(ordered) if u.get("messageId") == (submission.result())["messageId"]
+        ) < next(i for i, u in enumerate(ordered) if u.get("state") == "idle")
 
         def messages(recorder):
             transcript = {}
