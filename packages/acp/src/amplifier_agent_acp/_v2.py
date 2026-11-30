@@ -111,9 +111,10 @@ class Live:
         with contextlib.closing(sqlite3.connect(path)) as db:
             db.execute("CREATE TABLE IF NOT EXISTS updates (turn TEXT, id TEXT UNIQUE, body TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS complete_turns (turn TEXT PRIMARY KEY)")
+            db.execute("CREATE TABLE IF NOT EXISTS prompts (key TEXT PRIMARY KEY, message TEXT)")
         return cls(held, journal=path)
 
-    def remember(self, entry: Wire) -> None:
+    def remember(self, entry: Wire, key: str | None = None) -> None:
         mid = entry.get("messageId")
         if self.journal is not None and self.turn_id is not None:
             with contextlib.closing(sqlite3.connect(self.journal)) as db, db:
@@ -121,6 +122,8 @@ class Live:
                     "INSERT INTO updates VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET body=excluded.body",
                     (self.turn_id, mid, json.dumps(entry)),
                 )
+                if key is not None:
+                    db.execute("UPDATE prompts SET message=? WHERE key=?", (mid, key))
         if mid and self.history and self.history[-1].get("messageId") == mid:
             self.history[-1] = entry
         else:
@@ -330,6 +333,19 @@ class V2Agent(AcpAgent):
                 await asyncio.shield(s.foreground)
             turn = s.held.turn
             ready = asyncio.Event()
+            if key is not None and s.journal is not None:
+                with contextlib.closing(sqlite3.connect(s.journal)) as db, db:
+                    row = db.execute("SELECT message FROM prompts WHERE key=?", (key,)).fetchone()
+                    if row is not None:
+                        if row[0] is None:
+                            raise RequestError(
+                                -32000, "Prompt outcome unknown. Inspect session history before resubmitting."
+                            )
+                        return row[0]
+                    if turn is not None and not text.strip():
+                        raise RequestError.invalid_params()
+                    # Reserve before calling the engine: a crash can leave external effects without an echo.
+                    db.execute("INSERT INTO prompts VALUES (?, NULL)", (key,))
             if turn is not None:
                 if not text.strip():
                     raise RequestError.invalid_params()
@@ -351,6 +367,9 @@ class V2Agent(AcpAgent):
                 try:
                     turn = await s.held.session.start_turn(TurnInput([TextPart(text)]))
                 except AgentError as error:
+                    if key is not None and s.journal is not None:
+                        with contextlib.closing(sqlite3.connect(s.journal)) as db, db:
+                            db.execute("DELETE FROM prompts WHERE key=? AND message IS NULL", (key,))
                     raise request_error(error) from None
                 s.held.turn = turn
                 if s.journal is not None:
@@ -366,7 +385,7 @@ class V2Agent(AcpAgent):
                 ready = asyncio.Event()
                 s.foreground = asyncio.create_task(self.drain(sid, s, turn, ready))
             try:
-                await self.emit(sid, {"sessionUpdate": "user_message", "content": blocks, "messageId": mid})
+                await self.emit(sid, {"sessionUpdate": "user_message", "content": blocks, "messageId": mid}, key)
                 if fresh:
                     await self.emit(sid, {"sessionUpdate": "state_update", "state": "running"})
             finally:
@@ -423,7 +442,7 @@ class V2Agent(AcpAgent):
         with contextlib.suppress(ConnectionError):
             await self.connection.send_notification("session/update", {"sessionId": sid, "update": update})
 
-    async def emit(self, sid: str, update: Wire) -> None:
+    async def emit(self, sid: str, update: Wire, key: str | None = None) -> None:
         s = self.live[sid]
         async with s.output:
             kind = update["sessionUpdate"]
@@ -443,7 +462,7 @@ class V2Agent(AcpAgent):
             if update["sessionUpdate"] == "state_update":
                 s.state = update
             else:
-                s.remember(update)
+                s.remember(update, key)
             await self.notify(sid, update)
 
     async def _send(self, session_id: str, update: Update) -> None:

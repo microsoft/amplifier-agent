@@ -50,7 +50,10 @@ and check for the same flag in the v2 result. Use `session/new` with `cwd`, opti
 and stdio or HTTP `mcpServers`. After reconnecting, negotiate again and call `session/resume` with the
 stored `sessionId`, `cwd` and workspace options. Add `replayFrom: {"type":"start"}` to rebuild the transcript
 from stored turns. `session/list` with `cwd` lists durable sessions in that directory. Closing releases the
-handle; retry keys only apply while the handle remains open.
+handle. A retry in the same durable session returns the original message ID, even after reconnecting.
+If the face stopped between reserving a key and recording acceptance, it reports an unknown outcome
+instead of running the prompt again. Inspect the transcript and any tool effects before using a new key.
+Sessions created with older versions have no saved keys for submissions made before this feature.
 
 New and resumed sessions return `configOptions`. Use each option's `configId` and selected `value` with
 `session/set_config_option`; listen for `config_option_update` after model discovery. Permission requests

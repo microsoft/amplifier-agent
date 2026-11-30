@@ -121,9 +121,11 @@ async def test_real_turn_consumes_correction(connect, monkeypatch, tmp_path, del
         session = {"sessionId": opened["sessionId"]}
 
         def prompt(text):
-            return rpc.send_request("session/prompt", {**session, "prompt": [{"type": "text", "text": text}]})
+            return rpc.send_request(
+                "session/prompt", {**session, "prompt": [{"type": "text", "text": text}], "idempotencyKey": text}
+            )
 
-        await prompt("Start work")
+        first = await prompt("Start work")
         await entered.wait()
         with pytest.raises(RequestError) as invalid:
             await prompt(" \t\n")
@@ -180,6 +182,14 @@ async def test_real_turn_consumes_correction(connect, monkeypatch, tmp_path, del
     async with connect() as (client, recorder):
         await client._conn.send_request("initialize", init)
         await client._conn.send_request("session/resume", {**session, **cwd, "replayFrom": {"type": "start"}})
+        assert messages(recorder) == live
+        for text, expected in [("Start work", first), (correction, submission.result())]:
+            assert (
+                await client._conn.send_request(
+                    "session/prompt", {**session, "prompt": [{"type": "text", "text": text}], "idempotencyKey": text}
+                )
+                == expected
+            )
         assert messages(recorder) == live
         await client._conn.send_request("session/close", session)
 

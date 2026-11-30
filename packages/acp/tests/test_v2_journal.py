@@ -4,7 +4,9 @@ import contextlib
 import json
 import sqlite3
 
+from acp import RequestError
 from amplifier_agent_acp._v2 import _reconcile
+import pytest
 
 from tests.support.engine import provision
 
@@ -35,6 +37,7 @@ async def test_resume_repairs_unmarked_journal_once(connect, monkeypatch, tmp_pa
         ).fetchone()
         assert db.execute("SELECT turn FROM complete_turns").fetchall() == [(turn,)]
         db.execute("DROP TABLE complete_turns")
+        db.execute("INSERT INTO prompts VALUES ('interrupted', NULL)")
         db.execute("DELETE FROM updates WHERE rowid > ?", (row,))
         correction = {
             "sessionUpdate": "user_message",
@@ -49,6 +52,10 @@ async def test_resume_repairs_unmarked_journal_once(connect, monkeypatch, tmp_pa
             await client._conn.send_request(
                 "session/resume", {**cwd, "sessionId": sid, "replayFrom": {"type": "start"}}
             )
+            with pytest.raises(RequestError, match="outcome unknown"):
+                await client._conn.send_request(
+                    "session/prompt", {"sessionId": sid, "prompt": prompt, "idempotencyKey": "interrupted"}
+                )
             await client._conn.send_request("session/close", {"sessionId": sid})
             return [
                 u
