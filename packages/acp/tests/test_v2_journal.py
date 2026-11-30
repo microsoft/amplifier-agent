@@ -5,10 +5,39 @@ import json
 import sqlite3
 
 from acp import RequestError
-from amplifier_agent_acp._v2 import _reconcile
+from amplifier_agent_acp._v2 import Live, _reconcile
 import pytest
 
 from tests.support.engine import provision
+
+
+async def test_retry_cannot_acknowledge_failed_journal_write(connect, monkeypatch, tmp_path):
+    provision(monkeypatch, [{"text": "done"}])
+    remember = Live.remember
+
+    def fail_echo(self, entry, key=None):
+        if key == "once":
+            raise sqlite3.OperationalError("simulated journal failure")
+        remember(self, entry, key)
+
+    monkeypatch.setattr(Live, "remember", fail_echo)
+    async with connect() as (client, recorder):
+        rpc = client._conn
+        await rpc.send_request(
+            "initialize",
+            {
+                "protocolVersion": 2,
+                "info": {"name": "editor", "version": "1"},
+                "_meta": {"com.microsoft.amplifier.durable-sessions": True},
+            },
+        )
+        sid = (await rpc.send_request("session/new", {"cwd": str(tmp_path)}))["sessionId"]
+        params = {"sessionId": sid, "prompt": [{"type": "text", "text": "work"}], "idempotencyKey": "once"}
+        with pytest.raises(RequestError):
+            await rpc.send_request("session/prompt", params)
+        with pytest.raises(RequestError, match="outcome unknown"):
+            await rpc.send_request("session/prompt", params)
+        await recorder.until(lambda m: m.get("params", {}).get("update", {}).get("state") == "idle")
 
 
 async def test_resume_repairs_unmarked_journal_once(connect, monkeypatch, tmp_path):

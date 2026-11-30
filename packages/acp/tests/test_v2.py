@@ -64,23 +64,28 @@ async def test_durable_reconnect_and_terminal_error(connect, monkeypatch, tmp_pa
         assert error["message"]
 
 
-@pytest.mark.parametrize("delegate", [False, True])
-async def test_real_turn_consumes_correction(connect, monkeypatch, tmp_path, delegate):
+@pytest.mark.parametrize("work", ["text", "read_file", "delegate"])
+async def test_real_turn_consumes_correction(connect, monkeypatch, tmp_path, work):
     from amplifier_agent_engine._engine import assembly
 
     from tests.support.scripted_provider import ScriptedFactory
 
     entered, release = asyncio.Event(), asyncio.Event()
     probes = []
+    (tmp_path / "sample.txt").write_text("ORCHID")
+    delegate = work == "delegate"
 
     async def factory(config, coordinator):
         if coordinator.session_id.startswith("probe-"):
             return await ScriptedFactory(None)(config, coordinator)
         child = bool(probes)
-        step = {"tool": {"name": "delegate", "arguments": {"instruction": "Report status"}}}
-        probe = ScriptedFactory(
-            [{"text": "child done"}] if child else [step if delegate else {"text": "first"}, {"text": "corrected"}]
+        tool = (
+            {"name": "delegate", "arguments": {"instruction": "Report status"}}
+            if delegate
+            else {"name": "read_file", "arguments": {"file_path": "sample.txt"}}
         )
+        step = {"text": "first"} if work == "text" else {"tool": tool}
+        probe = ScriptedFactory([{"text": "child done"}] if child else [step, {"text": "corrected"}])
         probes.append(probe)
         provider = await probe(config, coordinator)
         complete = provider.complete
@@ -155,6 +160,8 @@ async def test_real_turn_consumes_correction(connect, monkeypatch, tmp_path, del
         if delegate:
             assert "child done" in str(parent[1]["messages"])
             assert correction not in str(probes[1].requests)
+        elif work == "read_file":
+            assert "ORCHID" in str(parent[1]["messages"])
         states = [
             m["params"]["update"]["state"]
             for m in recorder.wire
@@ -175,6 +182,8 @@ async def test_real_turn_consumes_correction(connect, monkeypatch, tmp_path, del
             return list(transcript.values())
 
         live = messages(recorder)
+        answers = [m["content"][0]["text"] for m in live if m["sessionUpdate"] == "agent_message"]
+        assert "".join(answers) == ("firstcorrected" if work == "text" else "corrected")
         assert [m["content"][0]["text"] for m in live if m["sessionUpdate"] == "user_message"] == [
             "Start work",
             correction,

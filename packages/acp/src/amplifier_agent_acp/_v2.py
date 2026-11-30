@@ -409,9 +409,9 @@ class V2Agent(AcpAgent):
             task = asyncio.current_task()
             assert task is not None
             s.pending.discard(task)
-            if key is not None:
+            if key is not None and s.journal is None:
                 s.inserted[key] = mid
-            # No suspension between binding acceptance and committing the ID. Install the drain before yielding.
+            # Durable retries join the in-flight task or read the committed journal, never the memory cache.
             if fresh:
                 ready = asyncio.Event()
                 s.foreground = asyncio.create_task(self.drain(sid, s, turn, ready))
