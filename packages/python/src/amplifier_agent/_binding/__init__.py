@@ -103,6 +103,10 @@ class Turn:
     async def cancel(self) -> None:
         await self._port.cancel()
 
+    async def _steer(self, text: str) -> None:
+        """Insert an experimental ACP correction at this turn's next model boundary."""
+        await self._port.steer(text)
+
 
 async def create_agent(options: AgentOptions) -> Agent:
     from amplifier_agent._binding._factory import connect

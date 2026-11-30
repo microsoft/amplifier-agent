@@ -47,6 +47,7 @@ from amplifier_agent_engine._engine.ports import Observer
 from amplifier_agent_engine._engine.prompt import system_instructions, system_message
 from amplifier_agent_engine._engine.provider_policy import input_budget, response_selection, response_usage
 from amplifier_agent_engine._engine.skill_hooks import HookScope, SkillHooks
+from amplifier_agent_engine._ports import active_turn_id
 from amplifier_agent_engine._records import AgentError, ContentPart, TextPart, ToolResolution, TurnInput, UsageEntry
 
 atexit.register(wait_for_native_threads)
@@ -184,6 +185,12 @@ def _estimated_view(message: dict[str, Any]) -> tuple[dict[str, Any], int]:
     return result, tokens
 
 
+class SteeringText(str):
+    """Identity survives the loop's FIFO without matching or exposing a synthetic prompt."""
+
+    inserted: asyncio.Future[bool]
+
+
 class StructuredContext(SimpleContextManager):
     """Replace the loop's one explicit turn-entry append with structured messages.
 
@@ -220,6 +227,7 @@ class StructuredContext(SimpleContextManager):
         self.model_budget: Callable[[], int | None] = lambda: None
         self.entry_token: str | None = None
         self.entry_messages: list[dict[str, Any]] = []
+        self.entry_ready = asyncio.Event()
         # The current turn's entry token and the text of its input, for observers of the loop's prompt.
         self.entry_prompt: tuple[str, str] | None = None
         self.turn_active = False
@@ -242,6 +250,12 @@ class StructuredContext(SimpleContextManager):
         return self.entry_token
 
     async def add_message(self, message: dict[str, Any]) -> None:
+        text = message.get("content")
+        if message.get("role") == "user" and isinstance(text, SteeringText):
+            if not text.inserted.done():
+                await super().add_message({**message, "content": str(text)})
+                text.inserted.set_result(True)
+            return
         if self.turn_active and message.get("role") == "assistant":
             if self.assistant_allowance == 0:
                 return
@@ -255,6 +269,7 @@ class StructuredContext(SimpleContextManager):
             for item in self.entry_messages:
                 await super().add_message(item)
             self.entry_messages = []
+            self.entry_ready.set()
             return
         blocks = self.tool_blocks.get(message.get("tool_call_id") or "") if message.get("role") == "tool" else None
         if blocks is not None:
@@ -396,6 +411,17 @@ class ProviderAdapter:
                         "tools": [tool for tool in request.tools if tool.name in offered],
                     }
                 )
+            offered_tools = [tool.name for tool in request.tools or []]
+            await self.runtime.core.coordinator.hooks.emit(
+                "agent:tool_offer",
+                {
+                    "session_id": self.runtime.session_id,
+                    "turn_id": active_turn_id.get(),
+                    "provider": self.name,
+                    "model": observer.model,
+                    "tool_names": offered_tools,
+                },
+            )
             response = await self.provider.complete(request, **kwargs)
             actual = getattr(response, "agent_actual_model", None) or observer.model
             observer.work_resolved(self.name, observer.model, actual)
@@ -419,7 +445,7 @@ class ProviderAdapter:
                         "provider",
                         "The provider requested an undeclared tool.",
                         "Configure the requested tool or correct the provider response.",
-                        details={"tool": call.name},
+                        details={"tool": call.name, "offered_tools": offered_tools},
                     )
                 if not isinstance(call.arguments, dict):
                     raise AgentError(
@@ -609,6 +635,7 @@ def observation_hooks(config: ResolvedConfig) -> list[dict[str, Any]]:
                 "project_slug": config.sessions_directory.name,
                 "workspace": config.sessions_directory.name,
                 "forwarding_log_dir": str(config.sessions_directory / "context-intelligence-logs"),
+                "additional_events": ["agent:tool_offer"],
                 "destinations": copy.deepcopy(config.context_intelligence),
                 "close_drain_timeout": 2.0,
                 "log_level": "ERROR",
@@ -667,6 +694,7 @@ class AmplifierRuntime:
             self.config.provider, self.observer.model if self.observer else self.config.model
         )
         self._closed = False
+        self._insertions: set[asyncio.Future[bool]] = set()
         self._turn_start = 0
         self._instruction_count = 0
         self.registry: Any = None
@@ -997,8 +1025,32 @@ class AmplifierRuntime:
         self.context.entry_messages = []
         self._turn_start = len(prefix) + len(messages)
 
+    async def steer(self, text: str, observer: Observer) -> None:
+        if self.observer is not observer or observer.cancelled:
+            raise RuntimeError("The turn ended before insertion.")
+        await self.context.entry_ready.wait()
+        if self.observer is not observer or observer.cancelled:
+            raise RuntimeError("The turn ended before insertion.")
+        item = SteeringText(text)
+        item.inserted = asyncio.get_running_loop().create_future()
+        self._insertions.add(item.inserted)
+        try:
+            self.core.coordinator.get("orchestrator").steer(item)
+            try:
+                inserted = await asyncio.shield(item.inserted)
+            except asyncio.CancelledError:
+                if item.inserted.done() and item.inserted.result():
+                    return
+                raise
+            if not inserted:
+                raise RuntimeError("The turn ended before insertion.")
+        finally:
+            item.inserted.cancel()
+            self._insertions.discard(item.inserted)
+
     async def execute(self, input: TurnInput, observer: Observer) -> None:
         self.observer = observer
+        self.context.entry_ready.clear()
         self.skill_hooks.begin(self.inherited_skill_hooks)
         self.context.skill_context.clear()
         self._call_ids.clear()
@@ -1028,6 +1080,10 @@ class AmplifierRuntime:
             self.context.skill_context.clear()
             self.context.turn_active = False
             self.observer = None
+            self.context.entry_ready.set()
+            for insertion in self._insertions:
+                if not insertion.done():
+                    insertion.set_result(False)
 
     def request_cancel(self) -> None:
         self.core.coordinator.cancellation.request_immediate()

@@ -101,3 +101,14 @@ def selected_provider(options: AgentOptions) -> str:
 
     bridge = RecordBridge(engine_records)
     return bridge.read(lambda: resolve(bridge.to_engine(options))).provider
+
+
+def sessions_directory(options: AgentOptions) -> Path:
+    """The configured project store, for a face's session-owned replay data."""
+    from amplifier_agent_engine import _records as engine_records
+    from amplifier_agent_engine._engine.configuration import resolve
+
+    from amplifier_agent._binding._engine_adapter import RecordBridge
+
+    bridge = RecordBridge(engine_records)
+    return bridge.read(lambda: resolve(bridge.to_engine(options))).sessions_directory

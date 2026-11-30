@@ -12,7 +12,7 @@ import uuid
 
 from acp import PROTOCOL_VERSION, Agent, RequestError
 from acp.agent.connection import AgentSideConnection
-from acp.connection import StreamDirection, StreamEvent
+from acp.connection import Connection, StreamDirection, StreamEvent
 from acp.schema import (
     AcpMcpServer,
     AgentCapabilities,
@@ -526,6 +526,7 @@ class AcpAgent:
         additional_directories: list[str] | None,
         mcp_servers: McpServers | None,
         create: bool,
+        persistence: Literal["durable", "ephemeral"] = "durable",
     ) -> _Held:
         directory = _directory(cwd)
         servers = _mcp_servers(mcp_servers)
@@ -551,7 +552,7 @@ class AcpAgent:
             raise request_error(error) from None
         try:
             if create:
-                session = await agent.create_session(SessionOptions(session_id=session_id, persistence="durable"))
+                session = await agent.create_session(SessionOptions(session_id=session_id, persistence=persistence))
             else:
                 session = await agent.resume_session(session_id)
         except BaseException as error:
@@ -694,10 +695,47 @@ async def serve(output: asyncio.StreamWriter | None = None, incoming: asyncio.St
     """Serve one client until it closes its end, then shut the face down. Defaults to stdin and stdout."""
     if output is None or incoming is None:
         incoming, output = await stdio_streams(limit=STDIO_LIMIT)
+    from amplifier_agent_acp._v2 import V2Agent
+
     face = AcpAgent()
-    connection = AgentSideConnection(cast(Agent, face), output, incoming, listening=False, observers=[face.observe])
+    selected = 0
+    used = False
+
+    async def route(method: str, params: Any, notification: bool) -> Any:
+        nonlocal selected, used
+        if method == "initialize" and not notification:
+            requested = params.get("protocolVersion") if isinstance(params, dict) else None
+            if type(requested) is not int or not 0 <= requested <= 65535:
+                raise RequestError.invalid_params()
+            supports_v2 = callable(getattr(Turn, "_steer", None))
+            if not requested:
+                raise RequestError(
+                    -32022,
+                    "Unsupported protocol version",
+                    {"requested": 0, "supported": [1, 2] if supports_v2 else [1]},
+                )
+            target = 2 if requested >= 2 and supports_v2 else 1
+            if used and (selected == 2 or target != selected):
+                raise RequestError.invalid_request()
+            result = v2.initialize_v2(params, requested) if target == 2 else await v1(method, params, False)
+            selected = target
+            return result
+        if not selected:
+            if notification:
+                return None
+            raise RequestError.invalid_request()
+        used |= not notification
+        if selected == 2:
+            return await v2.dispatch(method, params, notification)
+        return await v1(method, params, notification)
+
+    connection = Connection(route, output, incoming, listening=False, observers=[face.observe])
+    _, v1 = AgentSideConnection.attach(cast(Agent, face), connection)
+    v2 = V2Agent(connection)
+    connection.add_observer(v2.observe)
     try:
-        await connection.listen()
+        await connection.main_loop()
+        await v2.shutdown()
         await face.shutdown()
     finally:
         await asyncio.shield(connection.close())
