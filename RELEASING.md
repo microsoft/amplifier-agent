@@ -36,7 +36,8 @@ must exist before those installs resolve.
    ```
 
 1. Open a PR with the change and merge it to `main`. CI runs
-   `scripts/release_version.py check`, which fails if any site disagrees.
+   `scripts/release_version.py check`, which fails if any site disagrees. The `Resolved dependencies`
+   workflow must also pass: it tests the dependencies a new install resolves, not `uv.lock`.
 
 1. Tag the merge commit and push the tag:
 

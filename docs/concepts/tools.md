@@ -121,6 +121,11 @@ and what the schema expected. Under the default `tool_error_policy` of `"continu
 model receives that result and can correct its call in the same turn. Under `"stop"`, the
 turn ends as `failure` with the same error.
 
+A call to a tool the request did not offer has no source and never runs, so it emits no
+tool events. Under `"continue"`, the model receives a result saying the tool was not found
+and can choose an offered tool in the same turn. Under `"stop"`, the turn ends as `failure`
+with `provider_failed`, whose details name the requested `tool` and the `offered` tools.
+
 ## Exactly one resolution
 
 ```

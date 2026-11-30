@@ -201,7 +201,8 @@ such a turn `image_unsupported`.
 
 Before a turn holding an image starts, the selected model is checked against what the
 provider reports about it: Anthropic and OpenAI models from a capability table,
-others from the provider's model listing, with the OpenAI endpoint restrictions above
+Ollama models from the server's model details (`/api/show`), others from the
+provider's model listing, with the OpenAI endpoint restrictions above
 checked first. A model reported without image input
 fails `image_unsupported` at the method. When the provider reports nothing about the
 model, a provider refusal saying the model does not accept images fails

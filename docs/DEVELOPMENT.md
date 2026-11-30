@@ -65,7 +65,8 @@ upgrade to a new major. A 0.x package treats its minor as the major, so its cap 
 `"fastapi>=0.143.0,<0.144.0"`. Dev dependencies have no cap.
 
 Amplifier modules that are not published to PyPI are Git dependencies without a ref, so they follow the default branch
-of their repository. `uv.lock` records the commit each one resolved to.
+of their repository. `uv.lock` records the commit each one resolved to. A new install resolves the latest of each, so
+the `Resolved dependencies` workflow runs the Python tests after `uv lock --upgrade`, daily and on every push.
 
 Lint code:
 

@@ -82,10 +82,8 @@ To retain the previous OpenAI default for new sessions, set `model` to
 `gpt-6.1-sol` in code, `AMPLIFIER_AGENT_MODEL`, or the host configuration file.
 The reasoning default remains `medium`. For a model that takes reasoning effort,
 a registered named effort known to be unsupported fails locally with
-`selector_rejected` before dispatch; it is never silently lowered. In particular,
-unpinned OpenAI callers naming `high` must choose a documented effort or explicitly
-pin `gpt-6.1-sol`. Models that take no reasoning effort run without one, as
-`agent-interface.v1` section 5 defines.
+`selector_rejected` before dispatch; it is never silently lowered. Models that take
+no reasoning effort run without one, as `agent-interface.v1` section 5 defines.
 
 ```text
 reasoning_effort   env AMPLIFIER_AGENT_REASONING_EFFORT, file { "reasoning_effort": "low" }
@@ -273,6 +271,9 @@ Dated, owner-ratified amendments only.
 - 2026-11-18: Breaking, amended in place by owner ratification: the implicit `openai`
   model for new sessions changes from `gpt-6.1-sol` to `gpt-6.2-sol` (section 2).
   Explicit models and saved session selections are not rewritten. Pin
-  `gpt-6.1-sol` to retain the previous default or its `high` effort support; an
-  unpinned caller naming an effort outside the new model's documented registry
-  receives a local `selector_rejected` rather than a substituted effort.
+  `gpt-6.1-sol` to retain the previous default; an unpinned caller naming an effort
+  outside the new model's provider-owned list receives a local `selector_rejected`
+  rather than a substituted effort.
+- 2026-11-30: Corrective, by owner ratification: section 2 no longer states that
+  `gpt-6.2-sol` rejects `high`. Its provider-owned list is `low` through `max`, the
+  same as `gpt-6.1-sol`.

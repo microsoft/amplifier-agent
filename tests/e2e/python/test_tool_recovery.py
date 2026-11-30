@@ -178,7 +178,10 @@ async def test_bash_timeout_fails_with_partial_streams_and_stops_process(monkeyp
         [
             call(
                 "bash",
-                command="printf partial-out; printf partial-err >&2; printf begun > begun; sleep 5; printf late > late",
+                command=(
+                    "printf partial-out; printf partial-err >&2; printf begun > begun; "
+                    "(sleep 2; printf late > child-late) & sleep 2; printf late > late"
+                ),
                 timeout=1,
             ),
             {"text": "The command timed out; its earlier effects remain."},
@@ -200,7 +203,9 @@ async def test_bash_timeout_fails_with_partial_streams_and_stops_process(monkeyp
     assert output["stderr"] == "partial-err"
     assert output["returncode"] != 0
     assert (tmp_path / "begun").read_text() == "begun"
+    await asyncio.sleep(2)
     assert not (tmp_path / "late").exists()
+    assert not (tmp_path / "child-late").exists()
     assert events[-1].payload.state == ("success" if policy == "continue" else "failure")
     assert len(factories[0].requests) == (2 if policy == "continue" else 1)
 
@@ -643,6 +648,44 @@ async def test_mcp_recovery_preserves_executor_results_and_blocks_new_mcp_work(m
             "content": [{"type": "text", "text": "Error executing tool fail"}],
         }
         assert not ledger.exists()
+
+
+@pytest.mark.parametrize("policy", ["continue", "stop"])
+async def test_a_call_to_a_tool_not_offered_returns_to_the_model_without_tool_events(monkeypatch, policy):
+    probes = provision(monkeypatch, [call("rg", pattern="needle"), call("effect"), {"text": "Done"}])
+    effects = []
+
+    async def effect(arguments, context):
+        effects.append(context.call_id)
+        return "Effect"
+
+    settings = options(tools=[Tool("effect", "Perform work.", SCHEMA, effect)])
+    settings.tool_error_policy = policy
+    async with (
+        await create_agent(settings) as agent,
+        await agent.create_session(SessionOptions(persistence="ephemeral")) as session,
+    ):
+        events = await collect(session)
+    terminal = events[-1].payload
+    if policy == "stop":
+        assert terminal.state == "failure"
+        assert terminal.error.code == "provider_failed"
+        assert terminal.error.details["tool"] == "rg"
+        assert "effect" in terminal.error.details["offered"]
+        assert "rg" not in terminal.error.details["offered"]
+        assert "rg" in terminal.error.message
+        assert not [event for event in events if event.type in {"tool_call", "tool_result"}]
+        assert len(probes[0].requests) == 1
+        assert effects == []
+        return
+    assert terminal.state == "success", terminal.error
+    (result,) = resolutions(events)
+    assert result.outcome == "completed"
+    assert effects == [result.call_id]
+    assert len(probes[0].requests) == 3
+    (message,) = [message for message in probes[0].requests[1]["messages"] if message["role"] == "tool"]
+    assert message["tool_call_id"] != result.call_id
+    assert "rg" in message["content"]
 
 
 @pytest.mark.parametrize("policy", ["continue", "stop"])
