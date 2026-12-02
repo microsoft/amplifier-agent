@@ -67,7 +67,8 @@ npx skills add microsoft/amplifier-agent --skill amplifier-agent
 
 ### Python
 
-You need [uv](https://docs.astral.sh/uv/) and Git. If you do not have Python 3.12, 3.13, or 3.14, uv installs it for you.
+You need [uv](https://docs.astral.sh/uv/), Git, and a project on Python 3.12, 3.13, or 3.14. For a new project, run
+`uv init --python 3.14` first; uv installs that Python if you do not have it.
 
 ```bash
 uv add "amplifier-agent[github-copilot] @ git+https://github.com/microsoft/amplifier-agent#subdirectory=packages/python" --tag v0.31.0

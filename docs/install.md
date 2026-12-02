@@ -3,8 +3,11 @@
 ## Python
 
 Requires Python 3.12, 3.13, or 3.14, [uv](https://docs.astral.sh/uv/), and Git.
-uv chooses the interpreter from your project's `requires-python`, not from this package's, so give your project the same upper bound, for example `requires-python = ">=3.12,<3.15"`.
-Install the Python binding from a release tag in your application directory. Run `uv init` first if you are starting a new project.
+uv chooses the interpreter from your project's `requires-python` and `.python-version`, not from this package's.
+For a new project, run `uv init --python 3.14` first; it sets both.
+In an existing project, give `requires-python` the same upper bound, for example `">=3.12,<3.15"`, and run
+`uv python pin 3.14` if `.python-version` names a newer Python.
+Install the Python binding from a release tag in your application directory.
 
 ```bash
 uv add "amplifier-agent[github-copilot] @ git+https://github.com/microsoft/amplifier-agent#subdirectory=packages/python" --tag v0.31.0
@@ -99,7 +102,7 @@ console.log(contractVersions);
 
 The face is a separate server package that installs the Python binding and its
 engine dependency, with every provider. Run this in your application directory
-(`uv init` first for a new project):
+(`uv init --python 3.14` first for a new project):
 
 ```bash
 uv add "amplifier-agent-http @ git+https://github.com/microsoft/amplifier-agent#subdirectory=packages/http" --tag v0.31.0
@@ -129,7 +132,7 @@ separate install step, give it this command:
 uvx --from "git+https://github.com/microsoft/amplifier-agent@v0.31.0#subdirectory=packages/acp" amplifier-agent-acp
 ```
 
-To install it in a project instead (`uv init` first for a new one) and start it with
+To install it in a project instead (`uv init --python 3.14` first for a new one) and start it with
 `uv run amplifier-agent-acp` from that directory:
 
 ```bash
