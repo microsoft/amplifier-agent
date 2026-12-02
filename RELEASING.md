@@ -75,7 +75,7 @@ gh workflow run publish-wrapper.yml -f tag=vX.Y.Z
 ## Verify
 
 ```bash
-uv init --bare /tmp/release-check && cd /tmp/release-check
+uv init --bare --python 3.14 --pin-python /tmp/release-check && cd /tmp/release-check
 uv add "amplifier-agent[github-copilot] @ git+https://github.com/microsoft/amplifier-agent#subdirectory=packages/python" --tag vX.Y.Z
 uv run python -c "import amplifier_agent; print(amplifier_agent.__version__)"
 ```
