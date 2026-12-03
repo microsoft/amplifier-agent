@@ -1,167 +1,167 @@
 WEBVTT
 
 1
-00:00:03.880 --> 00:00:06.770
+00:00:04.150 --> 00:00:06.990
 One of the cool things about
 Amplifier Agent is that it integrates
 
 2
-00:00:06.820 --> 00:00:09.870
-some of the features that our team
-uses to gain a lot of leverage with AI
+00:00:07.040 --> 00:00:09.930
+some of the features that help a team
+gain a lot of leverage with AI
 
 3
-00:00:09.920 --> 00:00:12.240
-in our day-to-day work,
-especially as a team.
+00:00:09.980 --> 00:00:11.300
+in day to day work.
 
 4
-00:00:12.440 --> 00:00:13.970
+00:00:11.650 --> 00:00:13.190
 Two of those I want
 to highlight in this video
 
 5
-00:00:14.020 --> 00:00:16.240
+00:00:13.240 --> 00:00:15.380
 are Context Intelligence and Smart Tools.
 
 6
-00:00:16.840 --> 00:00:18.620
+00:00:16.280 --> 00:00:18.160
 Let's look at an example scenario.
 
 7
-00:00:18.800 --> 00:00:21.920
-Lately, our team has made a lot of videos,
-just like this one.
+00:00:18.480 --> 00:00:21.540
+Let's say some people on your team
+have been making demo videos with AI.
 
 8
-00:00:22.000 --> 00:00:24.590
-But depending on how you steer it,
+00:00:22.040 --> 00:00:24.250
+Depending on how you steer it,
 what models you use,
 
 9
-00:00:24.640 --> 00:00:26.730
+00:00:24.300 --> 00:00:26.570
 what reasoning is set,
 the tools the agent has access to,
 
 10
-00:00:26.780 --> 00:00:28.070
-and the list just goes on and on,
+00:00:26.620 --> 00:00:27.630
+and the list goes on,
 
 11
-00:00:28.120 --> 00:00:30.180
-your experience can be wildly different.
+00:00:27.680 --> 00:00:29.900
+your own experience
+can be wildly different.
 
 12
-00:00:30.440 --> 00:00:33.360
-Many of us find skills, tools,
-and workflows that work.
+00:00:30.430 --> 00:00:34.200
+In general, many of us find
+skills, tools, and workflows that work,
 
 13
-00:00:33.420 --> 00:00:36.200
-But what one person learns
-typically stays with that person.
+00:00:34.350 --> 00:00:36.920
+but what one person learns
+typically stays with them.
 
 14
-00:00:36.380 --> 00:00:38.290
+00:00:37.350 --> 00:00:39.400
 With Context Intelligence
-in Amplifier Agent,
+and Amplifier Agent,
 
 15
-00:00:38.340 --> 00:00:40.130
+00:00:39.520 --> 00:00:41.160
 that doesn't have to be the case anymore.
 
 16
-00:00:40.180 --> 00:00:42.950
-We can choose to share our session's
-learnings into a shared graph
+00:00:41.530 --> 00:00:44.900
+You can configure a shared
+Context Intelligence server for your team,
 
 17
-00:00:43.000 --> 00:00:45.020
-so that anyone on the team can use it.
+00:00:45.260 --> 00:00:48.960
+Amplifier Agent can connect to it,
+and start writing its activity there.
 
 18
-00:00:45.260 --> 00:00:47.250
-You can ask what the team
-uses to make videos,
+00:00:49.500 --> 00:00:53.140
+After some time, you can then ask
+what the team uses to make videos,
 
 19
-00:00:47.300 --> 00:00:49.740
+00:00:53.460 --> 00:00:55.760
 or ask the best way to do a voice-over.
 
 20
-00:00:49.800 --> 00:00:51.910
-And each answer comes from real work,
+00:00:56.200 --> 00:00:58.310
+And then, each answer
+comes from real work,
 
 21
-00:00:51.960 --> 00:00:53.960
+00:00:58.360 --> 00:01:00.580
 and it has the context
 of where it came from.
 
 22
-00:00:54.640 --> 00:00:56.570
-Then we can go one step further
+00:01:01.720 --> 00:01:05.050
+Then, you can go one step further
+by taking what the team learned
 
 23
-00:00:56.620 --> 00:00:59.230
-by taking what we learned
+00:01:05.100 --> 00:01:07.120
 and capturing it as a Smart Tool.
 
 24
-00:00:59.280 --> 00:01:00.650
-Our team's video know-how,
-
-25
-00:01:00.700 --> 00:01:03.580
-so that then anyone else can use it.
-
-26
-00:01:04.200 --> 00:01:06.450
+00:01:07.600 --> 00:01:09.630
 Amplifier Agent knows how
 to use the Smart Tool Creator,
 
-27
-00:01:06.500 --> 00:01:09.140
+25
+00:01:09.680 --> 00:01:12.060
 so that it can correctly package it up.
 
+26
+00:01:12.680 --> 00:01:15.060
+You can share that Smart Tool
+with the team through GitHub,
+
+27
+00:01:15.260 --> 00:01:17.640
+and configure Amplifier Agent
+to know about it.
+
 28
-00:01:09.460 --> 00:01:10.870
-We share that Smart Tool with the team,
+00:01:17.820 --> 00:01:19.740
+Now, when a teammate asks for a video,
 
 29
-00:01:10.920 --> 00:01:13.510
-and now when another
-team asks for a video,
-
-30
-00:01:13.560 --> 00:01:16.240
+00:01:19.860 --> 00:01:22.160
 Amplifier Agent finds
 the tool and uses it.
 
+30
+00:01:22.420 --> 00:01:24.510
+The next video is then made
+with the packaged tool
+
 31
-00:01:16.300 --> 00:01:18.330
-The next video is made
-with that packaged tool
+00:01:24.560 --> 00:01:27.550
+that contains all the skills, tools,
+and models already configured
 
 32
-00:01:18.380 --> 00:01:21.770
-that contains all the skills, tools,
-and models already configured,
+00:01:27.600 --> 00:01:29.300
+so you can hit the ground running.
 
 33
-00:01:21.820 --> 00:01:23.860
-so that they can hit the ground running.
-
-34
-00:01:24.700 --> 00:01:26.570
+00:01:30.040 --> 00:01:31.800
 If you want this
 experience in your product,
 
-35
-00:01:26.620 --> 00:01:29.410
+34
+00:01:31.900 --> 00:01:34.330
 get started by asking your coding
-agent to install the skill,
+agent to install the skill
 
-36
-00:01:29.460 --> 00:01:32.180
+35
+00:01:34.380 --> 00:01:36.900
 and tell it what you want
 to build with Amplifier Agent.
+
