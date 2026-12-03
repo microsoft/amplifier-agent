@@ -43,8 +43,8 @@ requests:
 
 # The parts of the page under the headline, in order. Each has a kind.
 sections:
-  # Videos, one at a time. label names the videos for a screen reader. file, poster, and captions are in site/assets.
-  # alt tells a screen reader what the video shows.
+  # Videos, one at a time, beside a playlist. label names the videos for a screen reader. file, poster, and captions
+  # are in site/assets. length is the running time on the playlist. alt tells a screen reader what the video shows.
   - kind: videos
     id: examples
     label: Amplifier Agent videos
@@ -53,6 +53,7 @@ sections:
         file: amplifier-agent.mp4
         poster: amplifier-agent-poster.webp
         captions: amplifier-agent.en.vtt
+        length: "1:49"
         alt: >-
           How an app hands Amplifier Agent a task. A football app scouts the next opponent for hours, on the model
           you choose, and keeps a record of what it did.
@@ -60,6 +61,7 @@ sections:
         file: amplifier-agent-team.mp4
         poster: amplifier-agent-team-poster.webp
         captions: amplifier-agent-team.en.vtt
+        length: "1:40"
         alt: >-
           How a team uses Amplifier Agent. Sessions go to a shared graph, work becomes a Smart Tool, and the team
           shares its tools on one shelf.
