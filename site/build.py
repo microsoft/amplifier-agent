@@ -121,8 +121,9 @@ def window_bar(name: str, place: str) -> str:
 
 
 def videos_section(part: dict, repo: str, name: str) -> str:
-    """Videos, one at a time, with a tab for each under them. A tab fills as its video plays. Every video has the
-    browser's controls. Without the script every video shows under its title."""
+    """Videos, one at a time, beside a playlist. Each playlist row is a tab with the poster, the title, and the
+    length of its video. The bar on a poster fills as its video plays. Every video has the browser's controls.
+    Without the script every video shows under its title."""
     identity, videos = part["id"], part["videos"]
     tabs = shown = ""
     for number, video in enumerate(videos, 1):
@@ -132,9 +133,14 @@ def videos_section(part: dict, repo: str, name: str) -> str:
             html.escape(f"./assets/{video[key]}", quote=True) for key in ("file", "poster", "captions")
         )
         tabs += (
-            f'<button class="reel-tab" type="button" role="tab" id="{tab}" aria-controls="{panel}" '
-            f'aria-selected="{"true" if number == 1 else "false"}"><span class="reel-progress" aria-hidden="true">'
-            f"<span></span></span><span>{title}</span></button>"
+            f'<button class="reel-item" type="button" role="tab" id="{tab}" aria-controls="{panel}" '
+            f'aria-selected="{"true" if number == 1 else "false"}"><span class="reel-thumb">'
+            f'<img src="{poster}" alt="" loading="lazy" decoding="async">'
+            '<svg class="reel-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5l11 6.5-11 6.5z"/></svg>'
+            '<span class="reel-progress" aria-hidden="true"><span></span></span></span>'
+            f'<span class="reel-text"><span class="reel-name">{title}</span><span class="reel-meta">'
+            '<span class="reel-now"><span class="reel-bars" aria-hidden="true"><i></i><i></i><i></i></span>'
+            f'Now playing</span><span class="reel-length">{theme.esc(video["length"])}</span></span></span></button>'
         )
         shown += (
             f'<figure class="reel-video" role="tabpanel" id="{panel}" aria-labelledby="{tab}">'
@@ -145,8 +151,9 @@ def videos_section(part: dict, repo: str, name: str) -> str:
         )
     return (
         f'<section class="section videos"{theme.anchor(part)}><div class="reel" data-reel role="region" '
-        f'aria-roledescription="carousel" aria-label="{theme.esc(part["label"])}">{shown}'
-        f'<div class="reel-tabs" role="tablist" aria-label="Videos" hidden>{tabs}</div></div></section>'
+        f'aria-roledescription="carousel" aria-label="{theme.esc(part["label"])}">'
+        f'<div class="reel-stage">{shown}</div><div class="reel-list" hidden>'
+        f'<div class="reel-items" role="tablist" aria-label="Videos">{tabs}</div></div></div></section>'
     )
 
 

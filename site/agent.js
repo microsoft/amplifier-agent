@@ -232,21 +232,36 @@ for (const spokes of document.querySelectorAll('[data-spokes]')) {
   setStopped(stopped);
 }
 
-/* The videos: without this script every video shows under its title. This shows one video at a time, with a tab
-   for each. A video plays muted while the carousel is in view, and when it ends the next one plays, and after the
-   last the first. With reduced motion a video plays only when a person plays it. Only the video that shows loads,
-   and the next one loads its first data shortly before it starts. The next video keeps the sound, speed, and
-   captions of the one before. */
+/* The videos: without this script every video shows under its title. This shows one video at a time, with a
+   playlist row for each. A video plays muted while the carousel is in view, and when it ends the next one plays,
+   and after the last the first. With reduced motion a video plays only when a person plays it. Only the video that
+   shows loads, and the next one loads its first data shortly before it starts. The next video keeps the sound,
+   speed, and captions of the one before. */
 for (const reel of document.querySelectorAll('[data-reel]')) {
   const figures = [...reel.querySelectorAll('.reel-video')];
   const videos = figures.map(figure => figure.querySelector('video'));
-  const tabs = [...reel.querySelectorAll('[role="tab"]')];
+  const list = reel.querySelector('.reel-items');
+  const tabs = [...list.querySelectorAll('[role="tab"]')];
   const bars = tabs.map(tab => tab.querySelector('.reel-progress span'));
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // The playlist is a column at the right of the player on a wide screen, and a row under it on a narrow one.
+  const column = matchMedia('(min-width: 901px)');
+  const orient = () => list.setAttribute('aria-orientation', column.matches ? 'vertical' : 'horizontal');
   let shown = 0;
   let seen = false;
   // A video that a person paused stays paused when the carousel comes back into view.
   let resume = !still;
+  // Scrolls the playlist, and not the page, until the row of the video that shows is in view.
+  const reveal = () => {
+    const box = list.getBoundingClientRect();
+    const row = tabs[shown].getBoundingClientRect();
+    const past = (start, end, from, to) => (start < from ? start - from : Math.max(0, end - to));
+    list.scrollBy({
+      left: past(row.left, row.right, box.left, box.right),
+      top: past(row.top, row.bottom, box.top, box.bottom),
+      behavior: still ? 'auto' : 'smooth',
+    });
+  };
   const show = (index, play) => {
     const old = videos[shown];
     old.pause();
@@ -262,28 +277,34 @@ for (const reel of document.querySelectorAll('[data-reel]')) {
       tabs[number].setAttribute('aria-selected', String(number === shown));
       tabs[number].tabIndex = number === shown ? 0 : -1;
     }
+    reveal();
     video.preload = 'auto';
     if (play) video.play().catch(() => {});
   };
+  // The row of the video that shows reads Now playing while the video plays.
+  const mark = () => reel.classList.toggle('playing', !videos[shown].paused);
   for (const [index, video] of videos.entries()) {
     video.addEventListener('timeupdate', () => {
       bars[index].style.setProperty('--done', video.duration ? video.currentTime / video.duration : 0);
       const next = videos[(index + 1) % videos.length];
       if (video.duration - video.currentTime < 8 && next.preload === 'none') next.preload = 'metadata';
     });
+    video.addEventListener('play', mark);
+    video.addEventListener('pause', mark);
     video.addEventListener('ended', () => show(index + 1, !still));
   }
   for (const [index, tab] of tabs.entries()) {
     tab.addEventListener('click', () => show(index, true));
     tab.addEventListener('keydown', event => {
-      const to = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: tabs.length - 1 }[event.key];
+      const [back, forward] = column.matches ? ['ArrowUp', 'ArrowDown'] : ['ArrowLeft', 'ArrowRight'];
+      const to = { [forward]: index + 1, [back]: index - 1, Home: 0, End: tabs.length - 1 }[event.key];
       if (to === undefined) return;
       event.preventDefault();
       show(to, true);
-      tabs[shown].focus();
+      tabs[shown].focus({ preventScroll: true });
     });
   }
-  // The carousel is in view when at least half of it shows.
+  // The carousel is in view when at least half of the player shows.
   new IntersectionObserver(entries => {
     const now = entries.at(-1).intersectionRatio >= 0.5;
     if (now === seen) return;
@@ -292,7 +313,9 @@ for (const reel of document.querySelectorAll('[data-reel]')) {
       resume = !videos[shown].paused;
       videos[shown].pause();
     } else if (resume) videos[shown].play().catch(() => {});
-  }, { threshold: [0, 0.25, 0.5, 0.75, 1] }).observe(reel);
-  reel.querySelector('.reel-tabs').hidden = false;
+  }, { threshold: [0, 0.25, 0.5, 0.75, 1] }).observe(reel.querySelector('.reel-stage'));
+  column.addEventListener('change', orient);
+  orient();
+  reel.querySelector('.reel-list').hidden = false;
   show(0, false);
 }
