@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 from collections.abc import Callable
 import contextlib
 import copy
+from datetime import UTC, datetime
+import hashlib
+import io
 import json
 from pathlib import Path
 import re
@@ -13,11 +17,19 @@ import shutil
 import subprocess
 import sys
 from typing import Any
+import uuid
 
 from amplifier_agent_engine._engine.bash_approval import BashApproval, identity
 from amplifier_agent_engine._engine.configuration import strict_json
 from amplifier_agent_engine._engine.tools import SCHEMA, CapturedToolFailed, PreparedTool, RegisteredTool
-from amplifier_agent_engine._records import AgentError, ToolContext, ToolFailed, ToolOutcomeUnknown
+from amplifier_agent_engine._records import (
+    AgentError,
+    ContentPart,
+    ImagePart,
+    ToolContext,
+    ToolFailed,
+    ToolOutcomeUnknown,
+)
 
 
 def result_text(result: Any) -> str:
@@ -49,6 +61,100 @@ def result_text(result: Any) -> str:
     return content
 
 
+MEDIA = "experimental.media.v1"
+
+PILLOW_FORMATS = {"PNG": "image/png", "JPEG": "image/jpeg", "GIF": "image/gif", "WEBP": "image/webp"}
+
+
+def decoded_image(data: bytes) -> tuple[str, int, int]:
+    """The media type, width, and height of image bytes Pillow verifies; any other bytes raise."""
+    from PIL import Image
+
+    with Image.open(io.BytesIO(data), formats=tuple(PILLOW_FORMATS)) as image:
+        media_type, (width, height) = PILLOW_FORMATS[str(image.format)], image.size
+        image.verify()
+    return media_type, width, height
+
+
+class ReadImages:
+    """The experimental.media.v1 capability through which read_file stages an image file it read.
+
+    Only the read tool holds it. On the coordinator it would also switch on the loop's own
+    media pipeline; held here, the tool's handler returns the staged bytes as image parts,
+    the path, provider checks, and transcript every tool result image takes.
+    """
+
+    version = 1
+
+    def __init__(self, coordinator: Any) -> None:
+        self.coordinator = coordinator
+        self.staged: dict[str, tuple[str, bytes]] = {}
+
+    def report(self, origin: Any, event: str, outcome: str, details: Any = None) -> dict[str, Any]:
+        return {"recorded": True, "authoritative": False, "event": event, "outcome": outcome, "enabled": True}
+
+    async def ingest(self, value: Any, source_format: str, origin: Any, policy: Any) -> dict[str, Any]:
+        data = value["stream"].read()
+        media_type, width, height = await asyncio.to_thread(decoded_image, data)
+        if media_type != value["mime"]:
+            raise ValueError(f"The image decodes as {media_type}, not the {value['mime']} its signature names.")
+        key = uuid.uuid4().hex
+        self.staged[key] = (media_type, data)
+        session_id = self.coordinator.session_id
+        ref = {
+            "v": 1,
+            "session_id": session_id,
+            "sha256": hashlib.sha256(data).hexdigest(),
+            "mime": media_type,
+            "bytes": len(data),
+            "width": width,
+            "height": height,
+            "provenance": {
+                "kind": "tool",
+                "session_id": session_id,
+                "id": key,
+                "created_at": datetime.now(UTC).isoformat(),
+                "expires_at": None,
+            },
+        }
+        return {"value": ref, "staged_refs": [ref]}
+
+    # The read tool requires the six operations to exist and calls only report and ingest.
+    async def publish(self, refs: Any, origin: Any, disposition: str) -> Any:
+        raise RuntimeError("read_file images leave as tool result image parts, never as published media.")
+
+    def validate(self, value: Any, purpose: str, request_options: Any = None) -> Any:
+        raise RuntimeError("read_file images leave as tool result image parts, never as media references.")
+
+    def resolve(self, ref: Any, purpose: str) -> Any:
+        raise RuntimeError("read_file images leave as tool result image parts, never as media references.")
+
+    async def prepare_request(self, request: Any, **options: Any) -> Any:
+        raise RuntimeError("read_file images leave as tool result image parts, never as media references.")
+
+    def parts(self, result: Any) -> list[ContentPart] | None:
+        """The image parts of a read result holding staged references, or None for any other result."""
+        output = getattr(result, "output", None)
+        media = output.get(MEDIA) if isinstance(output, dict) else None
+        if not isinstance(media, dict):
+            return None
+        staged = [self.staged.pop(ref["provenance"]["id"]) for ref in media["refs"]]
+        return [ImagePart(media_type, base64.b64encode(data).decode("ascii")) for media_type, data in staged]
+
+
+class MediaCoordinator:
+    """A coordinator view offering one tool a capability the session's coordinator does not hold."""
+
+    def __init__(self, coordinator: Any, media: ReadImages) -> None:
+        self.coordinator, self.media = coordinator, media
+
+    def get_capability(self, name: str) -> Any:
+        return self.media if name == MEDIA else self.coordinator.get_capability(name)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.coordinator, name)
+
+
 def adapt(
     tool: Any,
     *,
@@ -56,19 +162,21 @@ def adapt(
     read_only_inspection: bool = False,
     bounds: dict[str, int] | None = None,
     zero_defaults: tuple[str, ...] = (),
+    images: ReadImages | None = None,
 ) -> RegisteredTool:
     limits = bounds or {}
 
-    async def handler(arguments: dict[str, Any], context: ToolContext) -> str:
-        return result_text(
-            await tool.execute(
-                {
-                    name: min(value, limits[name]) if name in limits and isinstance(value, int) else value
-                    for name, value in arguments.items()
-                    if not (name in zero_defaults and value == 0)
-                }
-            )
+    async def handler(arguments: dict[str, Any], context: ToolContext) -> str | list[ContentPart]:
+        result = await tool.execute(
+            {
+                name: min(value, limits[name]) if name in limits and isinstance(value, int) else value
+                for name, value in arguments.items()
+                if not (name in zero_defaults and value == 0)
+            }
         )
+        if images is not None and (parts := images.parts(result)) is not None:
+            return parts
+        return result_text(result)
 
     schema: dict[str, Any] = {"$schema": SCHEMA, **copy.deepcopy(tool.input_schema)}
     properties = schema.get("properties", {})
@@ -574,8 +682,10 @@ def builtin_tools(runtime: Any) -> list[RegisteredTool]:
         ],
     }
     coordinator = runtime.core.coordinator
+    images = ReadImages(coordinator)
+    reader: Any = MediaCoordinator(coordinator, images)
     tools = [
-        (ReadTool(config, coordinator), {"limit": 2000}, ()),
+        (ReadTool(config, reader), {"limit": 2000}, ()),
         (WriteTool(writable, coordinator), {}, ()),
         (EditTool(writable, coordinator), {}, ()),
         (ApplyPatchTool({**writable, "engine": "function"}, coordinator), {}, ()),
@@ -596,6 +706,7 @@ def builtin_tools(runtime: Any) -> list[RegisteredTool]:
                 bounds=bounds,
                 zero_defaults=zero_defaults,
                 read_only_inspection=isinstance(tool, (ReadTool, GlobTool, GrepTool)),
+                images=images if isinstance(tool, ReadTool) else None,
             )
             for tool, bounds, zero_defaults in tools
         ),

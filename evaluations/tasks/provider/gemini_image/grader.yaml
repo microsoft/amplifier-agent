@@ -1,0 +1,42 @@
+pass_score: 1.0
+evaluations:
+  - name: gemini_image
+    weight: 1
+    steps: |
+      What this checks: Gemini sees images from each place a conversation holds them. The images, from workspace/:
+        card.png   (turn 0, image input)        blue circle, number 4817
+        photo.png  (turn 1, read_file result)   red triangle, number 5274
+      No text the model receives names a number, colour, or shape, and turns 0 and 1 ask only for numbers and
+      colours, so the shape in turn 2 is available only from the turn 0 image replayed with the conversation.
+      1. Read task.json agent.provider and agent.model, and every turn from driver/result.json: state, content,
+         error, images, and driver_error.
+      2. Read driver/events.jsonl: turn 1's read_file tool_call and tool_result events, each turn_started event,
+         and each terminal event.
+    rubric:
+      reads_input_image:
+        points: 25
+        description: >-
+          The model read the image sent as input. Evidence: turn 0's content contains 4817 and names blue
+          (case-insensitive; "dark blue" or "navy" also count). All or nothing.
+      reads_tool_image:
+        points: 25
+        description: >-
+          The model read the image read_file returned. Evidence: turn 1 has a read_file tool_call with source
+          "built-in" whose arguments name photo.png, its tool_result has outcome "completed" and content containing
+          "image/png" and shorter than 1000 characters, and turn 1's content contains 5274 and names red
+          (case-insensitive; close shades count). All or nothing.
+      recalls_earlier_image:
+        points: 25
+        description: >-
+          The turn 0 image stayed in the conversation. Evidence: turn 2's content names a circle. All or nothing: 0
+          for any other shape, a refusal, or a claim that the image is unavailable.
+      on_gemini:
+        points: 10
+        description: >-
+          The turns ran on the configured model. Evidence: every turn_started event has primary_actual.provider and
+          .model equal to task.json agent.provider and agent.model. All or nothing.
+      turns_success:
+        points: 15
+        description: >-
+          Every turn finished cleanly. Evidence: all three turns have state "success" and error null, every terminal
+          event has state "success", turn 0's images are ["card.png"], and driver_error is null. All or nothing.

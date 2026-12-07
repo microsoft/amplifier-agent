@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## 0.31.1 (2026-12-07)
+
+### Changed
+
+- `anthropic` models with a 1M context window, except `claude-haiku-5-5`, get a 500,000-token context budget. See
+  [context budget](docs/providers.md#context-budget).
+
+### Fixed
+
+- `read_file` returns PNG, JPEG, GIF, and WebP files to the model as images.
+- `gemini` sessions accept images on `gemini-4-carbon`, `gemini-4-argon`, `gemini-4-hydrogen`, `gemini-3.8-flash`, and
+  the other models the Gemini provider module lists for image input. `gemini-4-hydrogen` and `gemini-3.8-flash` also
+  accept images in tool results. See [images](docs/providers.md#images).
+
 ## 0.31.0 (2026-11-30)
 
 ### Breaking

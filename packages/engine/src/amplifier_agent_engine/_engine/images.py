@@ -169,7 +169,87 @@ def tool_result_images(provider: str, model: str, native_provider: Any = None) -
             and endpoint()
             and known_vision(model)
         )
+    if provider == "gemini":
+        return _gemini_carries(native_provider, model, "tool")
     return False
+
+
+def _gemini_positions(native_provider: Any, request: Any, model: str) -> tuple[set[int], set[str]]:
+    """The message indexes and media types whose images the Gemini conversion sends as pixels.
+
+    The conversion replaces an image anywhere else, or of any other media type, with a text
+    notice, so these are the only images a Gemini request may hold.
+    """
+    support = getattr(native_provider, "get_media_request_support_for_request", None)
+    if not callable(support):
+        return set(), set()
+    report = support(request=request, model=model)
+    return {position["message_index"] for position in report["positions"]}, set(report["mime_types"])
+
+
+def _gemini_carries(native_provider: Any, model: str, role: str) -> bool:
+    """Whether the Gemini conversion sends a PNG in a user message, or in a correlated tool result, as pixels."""
+    from amplifier_core.message_models import ChatRequest, ImageBlock, Message, TextBlock, ToolCallBlock
+
+    image = ImageBlock(source={"type": "base64", "media_type": "image/png", "data": "iVBORw0KGgo="})
+    messages = [Message(role="user", content=[image])]
+    if role == "tool":
+        messages = [
+            Message(role="user", content=[TextBlock(text="Look")]),
+            Message(role="assistant", content=[ToolCallBlock(id="call", name="look", input={})]),
+            Message(role="tool", tool_call_id="call", name="look", content=[image]),
+        ]
+    positions, media_types = _gemini_positions(native_provider, ChatRequest(messages=messages), model)
+    return len(messages) - 1 in positions and "image/png" in media_types
+
+
+def gemini_refusal(model: str, request: Any, native_provider: Any) -> AgentError | None:
+    """The image_unsupported failure for a Gemini request holding an image the conversion would not send as pixels."""
+    messages = list(getattr(request, "messages", None) or [])
+    if not any(_message_holds_image(message) for message in messages):
+        return None
+    positions, media_types = _gemini_positions(native_provider, request, model)
+    for index, message in enumerate(messages):
+        if not _message_holds_image(message):
+            continue
+        role = _field(message, "role")
+        if index not in positions and role == "tool":
+            return tool_result_unsupported("gemini", model)
+        if index not in positions:
+            return image_unsupported(
+                "gemini",
+                model,
+                problem=(
+                    f"The selected model {model!r} of provider 'gemini' cannot carry image parts in a {role} message "
+                    "on this route. Gemini takes images in user messages and correlated tool results, on models the "
+                    "provider lists for image input and the standard Developer API endpoint."
+                ),
+                remedy=(
+                    "Use session.set_model to select a Gemini model that accepts images on the standard endpoint, or "
+                    f"another provider that carries these images. {TERMINAL_NOTE}"
+                ),
+            )
+        unsupported = sorted(
+            {
+                _field(block, "source")["media_type"]
+                for block in _field(message, "content")
+                if _field(block, "type") == "image"
+            }
+            - media_types
+        )
+        if unsupported:
+            return image_unsupported(
+                "gemini",
+                model,
+                problem=(
+                    f"Provider 'gemini' does not accept {', '.join(unsupported)} image parts here; it accepts "
+                    f"{', '.join(sorted(media_types))}."
+                ),
+                remedy=(
+                    f"Convert the image to PNG, JPEG, or WebP, or choose a provider that accepts it. {TERMINAL_NOTE}"
+                ),
+            )
+    return None
 
 
 def _field(message: Any, name: str) -> Any:
@@ -183,6 +263,8 @@ def _message_holds_image(message: Any) -> bool:
 
 def request_refusal(provider: str, model: str, request: Any, native_provider: Any = None) -> AgentError | None:
     """The image_unsupported failure for a request the provider would not carry intact, if any."""
+    if provider == "gemini":
+        return gemini_refusal(model, request, native_provider)
     messages = list(getattr(request, "messages", None) or [])
     supported = tool_result_images(provider, model, native_provider)
     if not supported and any(
@@ -364,4 +446,9 @@ def _capability_table(provider: Any) -> Callable[[str], frozenset[str] | None] |
             return None if capabilities.family == "unknown" else frozenset(capabilities.capability_tags)
 
         return openai
+    from amplifier_module_provider_gemini import GeminiProvider
+
+    if isinstance(provider, GeminiProvider):
+        # The listing reports no image input; the conversion decides by model and route.
+        return lambda model: frozenset({"vision"}) if _gemini_carries(provider, model, "user") else frozenset()
     return None

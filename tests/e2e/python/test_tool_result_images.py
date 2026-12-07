@@ -271,3 +271,109 @@ async def test_mcp_image_content_is_an_image_part(monkeypatch, tmp_path, media_t
     assert resolution(events).content == f"A picture\n{PNG_LINE}"
     [message] = tool_messages(probe.requests[1])
     assert blocks(message) == [{"type": "text", "text": "A picture"}, image_block()]
+
+
+def reading(path, then=None):
+    return [{"tool": {"name": "read_file", "arguments": {"file_path": str(path)}}}, then or {"text": "Seen"}]
+
+
+@pytest.mark.parametrize("media_type", ["image/png", "image/jpeg", "image/gif", "image/webp"])
+async def test_read_file_returns_an_image_file_as_an_image_part(monkeypatch, tmp_path, media_type):
+    from PIL import Image
+
+    image = tmp_path / "photo"
+    Image.new("RGB", (2, 2), "red").save(image, format=media_type.removeprefix("image/").upper())
+    data = base64.b64encode(image.read_bytes()).decode()
+    probe = provision(monkeypatch, reading(image))
+    events = await run(None, reading(image), tools=["read_file"], working_directory=tmp_path)
+    assert events[-1].payload.state == "success", events[-1].payload.error
+    resolved = resolution(events)
+    assert resolved.outcome == "completed"
+    assert resolved.content == f"[image: {media_type}, {image.stat().st_size} bytes]"
+    assert all(data not in repr(event.payload) for event in events)
+    [message] = tool_messages(probe.requests[1])
+    assert blocks(message) == [image_block(data, media_type)]
+
+
+async def test_read_file_of_a_text_file_stays_text(monkeypatch, tmp_path):
+    notes = tmp_path / "notes.txt"
+    notes.write_text("first line\nsecond line\n")
+    probe = provision(monkeypatch, reading(notes))
+    events = await run(None, reading(notes), tools=["read_file"], working_directory=tmp_path)
+    assert events[-1].payload.state == "success"
+    resolved = resolution(events)
+    assert resolved.outcome == "completed"
+    assert "second line" in resolved.content
+    [message] = tool_messages(probe.requests[1])
+    assert isinstance(message["content"], str)
+    assert "second line" in message["content"]
+
+
+async def test_read_file_of_an_undecodable_image_fails_the_call_without_pixels(monkeypatch, tmp_path):
+    broken = tmp_path / "broken.png"
+    broken.write_bytes(base64.b64decode(PNG)[:40])
+    probe = provision(monkeypatch, reading(broken))
+    events = await run(None, reading(broken), tools=["read_file"], working_directory=tmp_path)
+    assert events[-1].payload.state == "success"
+    resolved = resolution(events)
+    assert resolved.outcome == "failed"
+    assert "Image unavailable" in resolved.error.message
+    assert not holds_image_block(probe.requests[1])
+
+
+@pytest.mark.parametrize(
+    ("provider", "model"),
+    [("gemini", "gemini-2.5-flash"), ("openai", "o3-mini"), ("chat-completions", "local-model")],
+)
+async def test_read_file_image_on_a_provider_without_tool_result_images_fails_image_unsupported(
+    monkeypatch, tmp_path, provider, model
+):
+    image = tmp_path / "photo.png"
+    image.write_bytes(base64.b64decode(PNG))
+    probe = provision(monkeypatch, reading(image))
+    if provider == "chat-completions":
+        monkeypatch.setenv("CHAT_COMPLETIONS_BASE_URL", "http://127.0.0.1:9/v1")
+    events = await run(
+        None, reading(image), tools=["read_file"], working_directory=tmp_path, provider=provider, model=model
+    )
+    terminal = events[-1]
+    assert terminal.type == "terminal"
+    assert terminal.payload.state == "failure"
+    assert terminal.payload.error.code == "image_unsupported"
+    assert "tool results" in terminal.payload.error.message
+    assert resolution(events).content == PNG_LINE
+    assert len(probe.requests) == 1
+    assert PNG not in json.dumps(probe.requests)
+
+
+async def test_a_durable_read_file_image_survives_resume_and_fork(monkeypatch, tmp_path):
+    image = tmp_path / "photo.png"
+    image.write_bytes(base64.b64decode(PNG))
+    first = provision(monkeypatch, reading(image))
+    options = AgentOptions(
+        provider="anthropic",
+        model="claude-sonnet-5",
+        approvals="allow",
+        sessions_directory=tmp_path,
+        working_directory=tmp_path,
+        tools=["read_file"],
+    )
+    async with (
+        await create_agent(options) as agent,
+        await agent.create_session(SessionOptions(session_id="read-image")) as session,
+    ):
+        assert (await session.run(TurnInput([TextPart("Look at it")]))).state == "success"
+    assert PNG in (tmp_path / "sessions" / "read-image" / "transcript.jsonl").read_text()
+    assert len(first.requests) == 2
+    probe = provision(monkeypatch, [{"text": "Answered"}])
+    async with (
+        await create_agent(options) as agent,
+        await agent.resume_session("read-image") as resumed,
+    ):
+        assert (await resumed.run(TurnInput([TextPart("What was it?")]))).state == "success"
+        async with await resumed.fork() as forked:
+            assert (await forked.run(TurnInput([TextPart("And now?")]))).state == "success"
+    assert len(probe.requests) == 2
+    for request in probe.requests:
+        [message] = tool_messages(request)
+        assert blocks(message) == [image_block()]

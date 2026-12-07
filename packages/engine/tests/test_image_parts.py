@@ -23,7 +23,9 @@ from amplifier_agent_engine._records import (
     TurnResult,
 )
 from amplifier_core.llm_errors import AuthenticationError, InvalidRequestError, RateLimitError
+from amplifier_core.message_models import ChatRequest, Message
 from amplifier_module_provider_anthropic import AnthropicProvider
+from amplifier_module_provider_gemini import GeminiProvider
 from amplifier_module_provider_openai import OpenAIProvider
 from openai import AsyncOpenAI
 import pytest
@@ -216,7 +218,6 @@ IMAGE = {"type": "image", "source": {"type": "base64", "media_type": "image/png"
         ("openai", "gpt-6.2-sol", True),
         ("openai", "unregistered-model", False),
         ("openai", "o3-mini", False),
-        ("gemini", "gemini-2.5-flash", False),
         ("chat-completions", "local", False),
         ("ollama", "llava", False),
         ("vllm", "served", False),
@@ -314,3 +315,115 @@ def test_copilot_images_known_before_the_stream():
     )
     earlier = TurnRecord("turn", current, TurnResult("success"))
     assert copilot_drops_images(TurnInput([TextPart("Again")]), [earlier])
+
+
+@pytest.fixture
+def gemini(monkeypatch):
+    """A Gemini provider on the standard Developer API route, or on another route when told to."""
+    for name in ("GOOGLE_GEMINI_BASE_URL", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_GENAI_USE_ENTERPRISE"):
+        monkeypatch.delenv(name, raising=False)
+
+    def make(standard_route=True):
+        if not standard_route:
+            monkeypatch.setenv("GOOGLE_GEMINI_BASE_URL", "https://proxy.example")
+        return GeminiProvider(api_key="[REDACTED:SECRET]", config={})
+
+    return make
+
+
+def gemini_request(*messages):
+    return ChatRequest(messages=[Message(**message) for message in messages])
+
+
+def image(media_type="image/png"):
+    return {"type": "image", "source": {"type": "base64", "media_type": media_type, "data": PNG}}
+
+
+def called(content):
+    return [
+        {"role": "user", "content": "Look"},
+        {"role": "assistant", "content": [{"type": "tool_call", "id": "call", "name": "look", "input": {}}]},
+        {"role": "tool", "tool_call_id": "call", "name": "look", "content": content},
+    ]
+
+
+@pytest.mark.parametrize(
+    ("model", "standard_route", "user", "tool"),
+    [
+        ("gemini-3.8-flash", True, True, True),
+        ("gemini-4-hydrogen", True, True, True),
+        ("gemini-4-carbon", True, True, False),
+        ("gemini-2.5-flash", True, True, False),
+        ("gemini-unlisted", True, False, False),
+        ("gemini-3.8-flash", False, False, False),
+    ],
+)
+async def test_gemini_image_support_follows_the_provider_conversion(gemini, model, standard_route, user, tool):
+    native = gemini(standard_route)
+    capabilities = await reported_capabilities(native, model)
+    assert capabilities is not None
+    assert ("vision" in capabilities) is user
+    assert tool_result_images("gemini", model, native) is tool
+    user_request = gemini_request({"role": "user", "content": [{"type": "text", "text": "Look"}, image()]})
+    assert (request_refusal("gemini", model, user_request, native) is None) is user
+    refusal = request_refusal(
+        "gemini", model, gemini_request(*called([{"type": "text", "text": "Here"}, image()])), native
+    )
+    assert (refusal is None) is tool
+    if refusal is not None:
+        assert refusal.code == "image_unsupported"
+        assert refusal.remedy
+
+
+@pytest.mark.parametrize("model", ["gemini-3.8-flash", "gemini-4-hydrogen", "gemini-4-carbon"])
+def test_gemini_tool_result_decision_agrees_with_the_real_conversion(gemini, model):
+    native = gemini()
+    _, contents = native._convert_messages(called([{"type": "text", "text": "Here"}, image()]), model=model)
+    response = next(
+        part["function_response"] for item in contents for part in item["parts"] if "function_response" in part
+    )
+    carries_image = any("inline_data" in part for part in response.get("parts", []))
+    assert tool_result_images("gemini", model, native) is carries_image
+
+
+def test_gemini_carries_images_in_supplied_history_and_earlier_turns(gemini):
+    request = gemini_request(
+        {"role": "user", "content": [{"type": "text", "text": "First"}, image()]},
+        {"role": "assistant", "content": "Seen"},
+        *called([image("image/jpeg")]),
+        {"role": "assistant", "content": "Seen again"},
+        {"role": "user", "content": [image("image/webp"), {"type": "text", "text": "And this?"}]},
+    )
+    assert request_refusal("gemini", "gemini-3.8-flash", request, gemini()) is None
+
+
+@pytest.mark.parametrize("position", ["user", "tool"])
+def test_gemini_refuses_a_gif_it_would_replace_with_text(gemini, position):
+    request = (
+        gemini_request({"role": "user", "content": [image("image/gif")]})
+        if position == "user"
+        else gemini_request(*called([image("image/gif")]))
+    )
+    refusal = request_refusal("gemini", "gemini-3.8-flash", request, gemini())
+    assert refusal is not None
+    assert refusal.code == "image_unsupported"
+    assert "image/gif" in refusal.message
+    assert refusal.remedy
+
+
+@pytest.mark.parametrize("role", ["system", "assistant"])
+def test_gemini_refuses_images_outside_user_and_tool_messages(gemini, role):
+    request = gemini_request({"role": "user", "content": "Look"}, {"role": role, "content": [image()]})
+    refusal = request_refusal("gemini", "gemini-3.8-flash", request, gemini())
+    assert refusal is not None
+    assert refusal.code == "image_unsupported"
+
+
+def test_gemini_without_the_provider_report_refuses_images():
+    request = gemini_request({"role": "user", "content": [image()]})
+    refusal = request_refusal("gemini", "gemini-3.8-flash", request, SimpleNamespace(name="gemini"))
+    assert refusal is not None
+    assert refusal.code == "image_unsupported"
+    assert (
+        request_refusal("gemini", "gemini-3.8-flash", gemini_request({"role": "user", "content": "Hi"}), None) is None
+    )

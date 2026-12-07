@@ -88,6 +88,12 @@ Built-ins also bound their own output: `bash` keeps 100,000 bytes, `read_file` r
 at most 2,000 lines per call, `grep` returns at most 500 entries, and `web_fetch` at
 most 200 KiB. A larger `limit` or `head_limit` argument is read as these.
 
+`read_file` returns a PNG, JPEG, GIF, or WebP file, recognized by its contents, as one
+image part. It reaches the model, or fails `image_unsupported`, exactly as an image in a
+caller tool's result does; see [exactly one resolution](#exactly-one-resolution). An
+image that does not decode, an image read with `offset` or `limit`, and any image read
+on Windows fail the call with a message naming the reason.
+
 `web_fetch` reaches only public addresses. It refuses loopback, private, link-local, and
 other non-public destinations, whether named directly, through DNS, or by a redirect.
 
