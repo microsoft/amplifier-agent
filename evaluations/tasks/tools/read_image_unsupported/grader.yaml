@@ -3,10 +3,10 @@ evaluations:
   - name: read_image_unsupported
     weight: 1
     steps: |
-      What this checks: when the provider cannot accept images in tool results (here Gemini), a tool that returns
-      an image makes the turn fail loudly with error code image_unsupported, rather than the model receiving no
-      image, a description, or base64 text; and the failure does not poison the session, so a later text-only turn
-      succeeds. The host tool read_image returns a text line and an image of workspace/photo.png, which shows the
+      What this checks: when the model cannot accept images in tool results (here gemini-4-carbon), a tool that
+      returns an image makes the turn fail loudly with error code image_unsupported, rather than the model
+      receiving no image, a description, or base64 text; and the failure does not poison the session, so a later
+      text-only turn succeeds. The host tool read_image returns a text line and an image of workspace/photo.png, which shows the
       number 5274.
       1. Read both turns from driver/result.json: state, content, error (code, message, remedy) and driver_error,
          and the host record of read_image calls.

@@ -387,7 +387,7 @@ def _model(provider: str, info: Any, instance: Any) -> ModelRecord:
     else:
         efforts = reasoning.support(provider, identifier, instance)
     window = getattr(info, "context_window", None)
-    if input_budget(provider, identifier) is not None:
+    if provider == "openai" and input_budget(provider, identifier) is not None:
         from amplifier_module_provider_openai._capabilities import get_capabilities
 
         # A session admits this model's full window, past the standard-price tier the provider

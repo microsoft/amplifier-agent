@@ -235,9 +235,11 @@ class Factory:
         return self.kind(config.model, self)
 
 
-async def run_turn(monkeypatch, factory: Factory, history: list[ConversationMessage] | None = None):
+async def run_turn(
+    monkeypatch, factory: Factory, history: list[ConversationMessage] | None = None, model: str = "claude-sonnet-5"
+):
     monkeypatch.setattr(assembly, "_provider_factory", factory)
-    agent = await assembly.create_engine(AgentOptions(provider="anthropic", model="claude-sonnet-5"))
+    agent = await assembly.create_engine(AgentOptions(provider="anthropic", model=model))
     try:
         session = await agent.create_session(SessionOptions(persistence="ephemeral"))
         factory.requests.clear()
@@ -274,7 +276,8 @@ async def test_recoverable_overflow_retries_once_with_a_compacted_request(monkey
 
 async def test_compaction_near_the_model_window_is_reported_as_progress(monkeypatch):
     factory = Factory(SmallWindow)
-    events, messages = await run_turn(monkeypatch, factory, long_history())
+    # A model without an engine budget compacts against the window its provider reports.
+    events, messages = await run_turn(monkeypatch, factory, long_history(), model="claude-haiku-5-5")
     assert events[-1].payload.state == "success"
     progress = [event for event in events if event.type == "progress" and "context" in event.payload.data]
     assert len(progress) == 1
@@ -348,10 +351,14 @@ class StandardTier:
         ("openai", "gpt-5.5", None),
         ("azure-openai", "gpt-6.1-sol", None),
         ("openai-chatgpt", "gpt-6.1-sol", None),
-        ("anthropic", "claude-sonnet-5-5", None),
+        ("anthropic", "claude-sonnet-5-5", 500_000),
+        ("anthropic", "claude-opus-5-5", 500_000),
+        ("anthropic", "claude-fable-5-1", 500_000),
+        ("anthropic", "claude-haiku-5-5", None),
+        ("anthropic", "claude-opus-4-5-20251101", None),
     ],
 )
-def test_only_openai_gpt_6_models_get_the_engine_input_budget(provider, model, budget):
+def test_long_context_models_at_standard_rates_get_the_engine_input_budget(provider, model, budget):
     assert input_budget(provider, model) == budget
 
 
@@ -391,3 +398,15 @@ async def test_openai_pre_send_fit_admits_the_full_window_only_for_budgeted_mode
     assert provider._budget_input_limit({"model": model, "max_output_tokens": 128_000}) == allowance
     assert provider.enable_long_context is False
     assert provider.get_info().defaults["context_window"] == 272_000
+
+
+@pytest.mark.parametrize(
+    ("model", "allowance"),
+    [("claude-opus-5-5", 1_000_000), ("claude-haiku-5-5", 200_000), ("claude-opus-4-5-20251101", 200_000)],
+)
+async def test_anthropic_pre_send_fit_admits_the_1m_window_only_for_budgeted_models(monkeypatch, model, allowance):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    provider = await create_provider(resolve(AgentOptions(provider="anthropic", model="claude-haiku-5-5")), None)
+    assert provider._budget_input_limit(model, provider._get_capabilities(model)) == allowance
+    assert provider._enable_1m_context is False
+    assert provider.get_info().defaults["context_window"] == 200_000

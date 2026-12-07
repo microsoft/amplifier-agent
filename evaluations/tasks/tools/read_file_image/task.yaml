@@ -1,0 +1,12 @@
+name: read_file_image
+description: Built-in read_file on an image file. The model reads a PNG from the workspace with read_file and answers
+  with the number written on the image and the colour of the shape behind it, which only seeing the image reveals.
+tools: [read_file]
+approvals: allow
+skills: []
+host: null
+session:
+  persistence: ephemeral
+turns:
+  - user: "Use the read_file tool to look at photo.png. What number is written on it, and what colour is the shape
+      behind it? Reply in the form <number>, <colour> and nothing else."

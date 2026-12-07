@@ -119,7 +119,10 @@ Compaction starts once a request reaches 80% of the context budget, replayed rea
 included. The budget is the model's window less its output reserve, as the provider
 reports them. `openai` models whose id starts with `gpt-6` instead get a budget of
 500,000 input tokens and compact at 400,000. OpenAI bills a whole request above 272,000
-input tokens at the model's long-context rate.
+input tokens at the model's long-context rate. `anthropic` models with a 1M window get
+the same 500,000 budget, billed at standard rates. `claude-haiku-5-5` keeps the budget
+from its 200,000 window, since Anthropic bills its requests above 100,000 input tokens at
+a higher tier.
 
 ## Switching providers
 
@@ -188,21 +191,27 @@ openai-chatgpt
 github-copilot                                the newest user message of the turn only
 ```
 
-Images in tool results reach the model on `anthropic` and `openai`, with a model
-that accepts images. OpenAI image input also requires a provider-known image model
-and the standard `https://api.openai.com/v1` endpoint. Compatible custom endpoints
-and `azure-openai` do not have a qualified image conversion. Images known at turn
-admission, including supplied history, fail `image_unsupported` at the method
-without consuming the first turn. Images first returned by a tool fail in
-`terminal` before the image-bearing request, rather than reaching the model as a notice.
-OpenAI images belong in user messages or correlated tool results, not assistant
-or system messages. Other providers without tool-result image support also fail
-such a turn `image_unsupported`.
+Images in tool results, including image files the built-in `read_file` reads, reach
+the model on `anthropic`, `openai`, and `gemini`, with a model that accepts images.
+OpenAI image input also requires a provider-known image model and the standard
+`https://api.openai.com/v1` endpoint. Compatible custom endpoints and `azure-openai` do
+not have a qualified image conversion. Gemini image input requires a model the Gemini
+provider module lists for it and the standard Developer API endpoint,
+`https://generativelanguage.googleapis.com`; Vertex AI and other endpoints have no image
+conversion. That module lists fewer models for tool-result images than for user images:
+`gemini-3.8-flash` and `gemini-4-hydrogen` take both, `gemini-4-carbon` and
+`gemini-4-argon` take user images only. Gemini takes PNG, JPEG, and WebP images; a GIF
+fails `image_unsupported`. Images known at turn admission, including supplied history,
+fail `image_unsupported` at the method without consuming the first turn. Images first
+returned by a tool fail in `terminal` before the image-bearing request, rather than
+reaching the model as a notice. OpenAI and Gemini images belong in user messages or
+correlated tool results, not assistant or system messages. Other providers without
+tool-result image support also fail such a turn `image_unsupported`.
 
 Before a turn holding an image starts, the selected model is checked against what the
-provider reports about it: Anthropic and OpenAI models from a capability table,
+provider reports about it: Anthropic, OpenAI, and Gemini models from a capability table,
 Ollama models from the server's model details (`/api/show`), others from the
-provider's model listing, with the OpenAI endpoint restrictions above
+provider's model listing, with the OpenAI and Gemini endpoint restrictions above
 checked first. A model reported without image input
 fails `image_unsupported` at the method. When the provider reports nothing about the
 model, a provider refusal saying the model does not accept images fails

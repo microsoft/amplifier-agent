@@ -5,7 +5,7 @@ license: MIT
 metadata:
   author: microsoft
   repository: https://github.com/microsoft/amplifier-agent
-  version: "0.31.0"
+  version: "0.31.1"
 ---
 
 # Amplifier Agent integration
@@ -71,7 +71,7 @@ starts the face as a custom agent; it needs `uv` where the agent runs (`uv --ver
 
 ```
 command   uvx, as an absolute path such as /home/<user>/.local/bin/uvx when the editor starts it in WSL or remotely
-args      --from git+https://github.com/microsoft/amplifier-agent@v0.31.0#subdirectory=packages/acp amplifier-agent-acp
+args      --from git+https://github.com/microsoft/amplifier-agent@v0.31.1#subdirectory=packages/acp amplifier-agent-acp
 env       AMPLIFIER_AGENT_PROVIDER, AMPLIFIER_AGENT_MODEL, and that provider's credential variable
 ```
 
@@ -172,7 +172,8 @@ and, for reusable instructions and named agents,
 - Caller tools need a unique name, a JSON Schema with `$schema`, and a handler. Report
   known failures with `ToolFailed` and uncertain effects with `ToolOutcomeUnknown`;
   never retry an unknown outcome. A handler returns a string, or a list of text and
-  image parts; events describe each image in one line, never its bytes.
+  image parts; events describe each image in one line, never its bytes. The built-in
+  `read_file` returns image files the same way.
 
 ## Smart tools
 
@@ -220,7 +221,7 @@ Optional, for diagnosing behavior. Keep application code on the public surface; 
 internals and upstream module APIs are not the public interface. There is no `amplifier-agent` CLI.
 
 ```bash
-git clone --depth 1 --single-branch --branch v0.31.0 \
+git clone --depth 1 --single-branch --branch v0.31.1 \
   https://github.com/microsoft/amplifier-agent.git "$(mktemp -d)/amplifier-agent"
 ```
 

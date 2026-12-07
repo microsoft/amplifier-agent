@@ -107,9 +107,8 @@ failures without claiming untested cross-host support.
 1. Run `<tool> --help`. It prints the tool's skill: when to use it, install and
    prerequisites, sharp edges, and every capability marked deterministic or
    model-backed. `-h` is only the terse summary.
-2. Run `<tool> <capability> --help` before calling a capability. It carries every
-   argument, a worked invocation, the result shape, and the failures. Never call from
-   memory.
+2. Run `<tool> <capability> --help` before calling a capability. It carries how to
+   call it, the result, and the failures. Never call from memory.
 3. Pass context as data. Smart capabilities take typed arguments plus an optional
    context payload. Hand over the actual material, or a file path where the CLI
    accepts one, and let code select it rather than a summary you wrote.

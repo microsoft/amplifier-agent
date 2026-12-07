@@ -5,11 +5,14 @@ from __future__ import annotations
 import json
 import socket
 
+import aiohttp
+import httpx
 from openai import DefaultAsyncHttpxClient
 import pytest
 from starlette.applications import Starlette
 from starlette.responses import JSONResponse, StreamingResponse
 from starlette.routing import Route
+import yarl
 
 MODELS = {"anthropic": "claude-sonnet-5", "openai": "gpt-5", "gemini": "gemini-2.5-flash"}
 KEY_ENV = {"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY", "gemini": "GOOGLE_API_KEY"}
@@ -20,10 +23,9 @@ URL_ENV = {
 }
 
 
-def qualified_openai_route(monkeypatch, url):
-    """Keep the SDK's canonical endpoint while dispatching only to the local fixture."""
+def _forbid_outbound(monkeypatch):
+    """Fail any socket that leaves the machine, returning the addresses refused."""
     connect, resolve = socket.socket.connect, socket.getaddrinfo
-    send = DefaultAsyncHttpxClient.send
     blocked = []
 
     def local_resolve(host, *args, **kwargs):
@@ -42,6 +44,13 @@ def qualified_openai_route(monkeypatch, url):
         probe.connect(("192.0.2.1", 443))
     assert len(blocked) == 1
     blocked.clear()
+    return blocked
+
+
+def qualified_openai_route(monkeypatch, url):
+    """Keep the SDK's canonical endpoint while dispatching only to the local fixture."""
+    blocked = _forbid_outbound(monkeypatch)
+    send = DefaultAsyncHttpxClient.send
 
     async def local_send(client, request, **kwargs):
         assert request.url.host == "api.openai.com"
@@ -51,6 +60,34 @@ def qualified_openai_route(monkeypatch, url):
 
     monkeypatch.setattr(DefaultAsyncHttpxClient, "send", local_send)
     monkeypatch.setenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
+    return blocked
+
+
+def qualified_gemini_route(monkeypatch, fixture_url):
+    """Keep the Gemini Developer API endpoint while dispatching only to the local fixture.
+
+    Generation goes through the SDK's aiohttp session and native input counting through httpx.
+    """
+    blocked = _forbid_outbound(monkeypatch)
+    session_request, send = aiohttp.ClientSession.request, httpx.AsyncClient.send
+
+    def local(target):
+        parsed = yarl.URL(str(target))
+        assert parsed.host == "generativelanguage.googleapis.com"
+        return fixture_url + parsed.raw_path_qs
+
+    def local_request(session, method, url, **kwargs):
+        return session_request(session, method, local(url), **kwargs)
+
+    async def local_send(client, request, **kwargs):
+        request.url = httpx.URL(local(request.url))
+        return await send(client, request, **kwargs)
+
+    monkeypatch.setattr(aiohttp.ClientSession, "request", local_request)
+    monkeypatch.setattr(httpx.AsyncClient, "send", local_send)
+    monkeypatch.setenv("GOOGLE_GEMINI_BASE_URL", "https://generativelanguage.googleapis.com")
+    for name in ("GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_GENAI_USE_ENTERPRISE"):
+        monkeypatch.delenv(name, raising=False)
     return blocked
 
 
@@ -81,6 +118,8 @@ def provider_service(
 
     async def complete(request):
         body = await request.json()
+        if request.url.path.endswith(":countTokens"):
+            return JSONResponse({"totalTokens": 100})
         requests.append(body)
         fails = failing is None or len(requests) <= failing
         if request_validator is not None and (problem := request_validator(body)):

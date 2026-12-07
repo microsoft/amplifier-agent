@@ -173,6 +173,17 @@ async def create_provider(config: ResolvedConfig, coordinator: Any) -> Any:
                     raise RuntimeError("Anthropic response ended without a terminal stop reason.")
                 return super()._convert_to_chat_response(response, **kwargs)
 
+            def _budget_input_limit(self, model_id: str, caps: Any) -> int | None:
+                # The pre-send fit admits the 1M window for a model the engine budgets past 200K.
+                # The flag otherwise only shapes the window get_info reports, so it is set for
+                # this synchronous computation alone.
+                configured = self._enable_1m_context
+                self._enable_1m_context = configured or input_budget(name, model_id) is not None
+                try:
+                    return super()._budget_input_limit(model_id, caps)
+                finally:
+                    self._enable_1m_context = configured
+
         return AnthropicAdapter(
             api_key=key,
             coordinator=coordinator,

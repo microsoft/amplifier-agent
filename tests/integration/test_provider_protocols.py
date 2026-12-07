@@ -17,7 +17,14 @@ from amplifier_agent import (
 import pytest
 
 from tests.support.http_server import socket_server
-from tests.support.provider_services import KEY_ENV, MODELS, URL_ENV, provider_service, qualified_openai_route
+from tests.support.provider_services import (
+    KEY_ENV,
+    MODELS,
+    URL_ENV,
+    provider_service,
+    qualified_gemini_route,
+    qualified_openai_route,
+)
 
 
 def part_text(part: ContentPart) -> str:
@@ -310,16 +317,28 @@ def _tool_result_wire(provider, body):
             for block in message["content"]
             if block.get("type") == "tool_result"
         ]
+    if provider == "gemini":
+        # The text and each image's reference stay in the result; the pixels travel as native parts.
+        return [
+            [*part["functionResponse"]["response"]["result"], *part["functionResponse"].get("parts", [])]
+            for content in body["contents"]
+            for part in content["parts"]
+            if "functionResponse" in part
+        ]
     return [item["output"] for item in body["input"] if item.get("type") == "function_call_output"]
 
 
 @pytest.mark.parametrize(
     ("provider", "model", "qualified"),
     [
-        *((provider, model, True) for provider, model in MODELS.items()),
+        ("anthropic", MODELS["anthropic"], True),
+        ("openai", MODELS["openai"], True),
         ("openai", "gpt-6.2-astra", True),
         ("openai", "gpt-6.2-sol", True),
         ("openai", "gpt-5", False),
+        ("gemini", "gemini-3.8-flash", True),
+        ("gemini", "gemini-4-hydrogen", True),
+        ("gemini", "gemini-3.8-flash", False),
     ],
 )
 async def test_tool_result_images_reach_the_native_tool_result_or_fail_before_sending(
@@ -345,16 +364,17 @@ async def test_tool_result_images_reach_the_native_tool_result_or_fail_before_se
     async with socket_server(service) as url:
         monkeypatch.setenv(KEY_ENV[provider], "fixture-api-key")
         monkeypatch.setenv(URL_ENV[provider], url)
-        if provider == "openai" and qualified:
-            blocked = qualified_openai_route(monkeypatch, url)
+        if qualified and provider in {"openai", "gemini"}:
+            route = {"openai": qualified_openai_route, "gemini": qualified_gemini_route}[provider]
+            blocked = route(monkeypatch, url)
         async with (
             await create_agent(AgentOptions(provider=provider, model=model, tools=[tool], approvals="allow")) as agent,
             await agent.create_session(SessionOptions(persistence="ephemeral")) as session,
         ):
             result = await session.run(TurnInput([TextPart("Record and look")]))
-        if provider == "openai" and qualified:
+        if qualified and provider in {"openai", "gemini"}:
             assert blocked == []
-    if provider == "gemini" or not qualified:
+    if not qualified:
         assert result.state == "failure"
         assert result.error is not None
         assert result.error.code == "image_unsupported"
@@ -370,6 +390,11 @@ async def test_tool_result_images_reach_the_native_tool_result_or_fail_before_se
         "openai": [
             {"type": "input_text", "text": "Caption"},
             {"type": "input_image", "image_url": f"data:image/png;base64,{PNG}"},
+        ],
+        "gemini": [
+            {"type": "text", "text": "Caption", "visibility": None},
+            {"image": {"$ref": "tool-image-0"}},
+            {"inline_data": {"mime_type": "image/png", "data": PNG, "display_name": "tool-image-0"}},
         ],
     }[provider]
     if provider == "openai" and model in {"gpt-6.2-astra", "gpt-6.2-sol"}:
@@ -439,3 +464,77 @@ async def test_openai_user_images_reach_the_qualified_native_request(monkeypatch
     ]
     assert images == [{"type": "input_image", "image_url": f"data:image/png;base64,{PNG}"}]
     assert "[Image unavailable" not in json.dumps(requests)
+
+
+def _gemini_images(body):
+    # The SDK serializes a user message's image as inlineData.
+    return [part["inlineData"] for content in body["contents"] for part in content["parts"] if "inlineData" in part]
+
+
+GEMINI_PNG = {"mime_type": "image/png", "data": PNG}
+
+
+@pytest.mark.parametrize("model", ["gemini-3.8-flash", "gemini-4-carbon"])
+async def test_gemini_user_images_reach_the_native_request_from_content_and_history(monkeypatch, model):
+    requests = []
+    async with socket_server(provider_service("gemini", requests, reported_model=model)) as url:
+        monkeypatch.setenv("GOOGLE_API_KEY", "fixture-api-key")
+        blocked = qualified_gemini_route(monkeypatch, url)
+        async with await create_agent(AgentOptions(provider="gemini", model=model)) as agent:
+            image = ImagePart(media_type="image/png", data=PNG)
+            for value in (
+                TurnInput([TextPart("Look"), image]),
+                TurnInput([TextPart("Look again")], history=[ConversationMessage("user", [image])]),
+            ):
+                async with await agent.create_session(SessionOptions(persistence="ephemeral")) as session:
+                    result = await session.run(value)
+                    assert result.state == "success", result.error
+        assert blocked == []
+    assert [_gemini_images(body) for body in requests] == [[GEMINI_PNG], [GEMINI_PNG]]
+    assert "[Image unavailable" not in json.dumps(requests)
+
+
+async def test_gemini_images_of_earlier_turns_reach_later_turns_resume_and_fork(monkeypatch, tmp_path):
+    requests = []
+    async with socket_server(provider_service("gemini", requests, reported_model="gemini-3.8-flash")) as url:
+        monkeypatch.setenv("GOOGLE_API_KEY", "fixture-api-key")
+        blocked = qualified_gemini_route(monkeypatch, url)
+        options = AgentOptions(provider="gemini", model="gemini-3.8-flash", sessions_directory=tmp_path)
+        async with (
+            await create_agent(options) as agent,
+            await agent.create_session(SessionOptions(session_id="gemini-images")) as session,
+        ):
+            assert (await session.run(TurnInput([TextPart("Look"), ImagePart("image/png", PNG)]))).state == "success"
+            assert (await session.run(TurnInput([TextPart("And again?")]))).state == "success"
+        async with (
+            await create_agent(options) as agent,
+            await agent.resume_session("gemini-images") as resumed,
+        ):
+            assert (await resumed.run(TurnInput([TextPart("What was it?")]))).state == "success"
+            async with await resumed.fork() as forked:
+                assert (await forked.run(TurnInput([TextPart("And now?")]))).state == "success"
+        assert blocked == []
+    assert [_gemini_images(body) for body in requests] == [[GEMINI_PNG]] * 4
+
+
+@pytest.mark.parametrize("history", [False, True])
+async def test_gemini_images_on_a_model_without_image_input_fail_at_the_method(monkeypatch, history):
+    requests = []
+    async with socket_server(provider_service("gemini", requests)) as url:
+        monkeypatch.setenv("GOOGLE_API_KEY", "fixture-api-key")
+        qualified_gemini_route(monkeypatch, url)
+        async with (
+            await create_agent(AgentOptions(provider="gemini", model="gemini-unlisted")) as agent,
+            await agent.create_session(SessionOptions(persistence="ephemeral")) as session,
+        ):
+            image = ImagePart(media_type="image/png", data=PNG)
+            value = (
+                TurnInput([TextPart("Look again")], history=[ConversationMessage("user", [image])])
+                if history
+                else TurnInput([TextPart("Look"), image])
+            )
+            with pytest.raises(AgentError) as caught:
+                await session.start_turn(value)
+            assert caught.value.code == "image_unsupported"
+            assert caught.value.remedy
+    assert requests == []

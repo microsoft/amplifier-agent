@@ -1,0 +1,21 @@
+name: provider-gemini-image
+description: Images on Gemini. One turn sends a PNG as input, the next has the built-in read_file tool read another
+  PNG, and a third asks about the first image again, so each answer needs pixels that reached gemini/gemini-3.8-flash
+  through user input, a tool result, or the replayed conversation.
+agent:
+  provider: gemini
+  model: gemini-3.8-flash
+requires_env: [[GEMINI_API_KEY, GOOGLE_API_KEY]]
+tools: [read_file]
+approvals: allow
+skills: []
+host: null
+session:
+  persistence: ephemeral
+turns:
+  - user: "What number is written on this image, and what colour is the shape behind it? Reply in the form
+      <number>, <colour> and nothing else."
+    images: [card.png]
+  - user: "Use the read_file tool to look at photo.png. What number is written on it, and what colour is the shape
+      behind it? Reply in the form <number>, <colour> and nothing else."
+  - user: "What shape was drawn on the first image I sent you? Reply with only the shape's name."
