@@ -96,6 +96,7 @@ agent construction fails `engine_unavailable`.
 The first `github-copilot` agent downloads the Copilot runtime from GitHub releases and
 caches it, so it needs network access. The cache is `copilot-sdk` in the agent process's
 user cache directory: `$XDG_CACHE_HOME` or `~/.cache` on Linux, `~/Library/Caches` on macOS.
+When the download fails, agent construction fails `engine_unavailable`.
 
 `openai-chatgpt` uses a ChatGPT subscription through OAuth device-code login, with
 cached tokens under `~/.amplifier/openai-chatgpt-oauth.json`. This is separate from

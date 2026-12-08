@@ -41,6 +41,9 @@ if TYPE_CHECKING:
 else:
     _CompletionHost = _NativeHost = _ResponsesHost = object
 
+# The Copilot provider module's own mount waits this long for the model catalog.
+_COPILOT_CATALOG_TIMEOUT_SECONDS = 10.0
+
 
 class _SelectionPolicy(_CompletionHost):
     async def complete(self, request: Any, **kwargs: Any) -> Any:
@@ -485,7 +488,7 @@ def _chatgpt(config: ResolvedConfig, coordinator: Any, params: dict[str, Any]) -
 
 async def _copilot(config: ResolvedConfig, coordinator: Any, params: dict[str, Any]) -> Any:
     try:
-        from amplifier_module_provider_github_copilot import _MOUNT_WARM_TIMEOUT_SECONDS, GitHubCopilotProvider
+        from amplifier_module_provider_github_copilot import GitHubCopilotProvider
         from amplifier_module_provider_github_copilot.sdk_adapter.client import CopilotClientWrapper, scrub_sdk_env
         from copilot import CopilotClient, RuntimeConnection
     except ImportError as exc:
@@ -503,12 +506,21 @@ async def _copilot(config: ResolvedConfig, coordinator: Any, params: dict[str, A
         base_directory=config.connection["home"],
     )
     # On a cold cache the constructor downloads the Copilot runtime, which must not block the event loop.
-    client = await asyncio.to_thread(
-        CopilotClient,
-        mode="coding-agent",
-        runtime=runtime,
-        github={"token": config.api_key} if config.api_key else None,
-    )
+    try:
+        client = await asyncio.to_thread(
+            CopilotClient,
+            mode="coding-agent",
+            runtime=runtime,
+            github={"token": config.api_key} if config.api_key else None,
+        )
+    except (RuntimeError, OSError) as exc:
+        raise AgentError(
+            "engine_unavailable",
+            "lifecycle",
+            f"The Copilot runtime could not be prepared: {exc}",
+            "Allow network access to GitHub releases so the runtime can be downloaded, then construct the agent again.",
+            details={"provider": "github-copilot"},
+        ) from exc
     try:
         await client.start()
         auth = await client.get_auth_status()
@@ -531,7 +543,7 @@ async def _copilot(config: ResolvedConfig, coordinator: Any, params: dict[str, A
     provider = Provider(config=params, coordinator=coordinator, client=CopilotClientWrapper(sdk_client=client))
     # Mounting loads the model catalog the first turn's reasoning effort check reads; the engine does not mount.
     try:
-        await provider.warm_model_metadata(_MOUNT_WARM_TIMEOUT_SECONDS, at_mount=True)
+        await provider.warm_model_metadata(_COPILOT_CATALOG_TIMEOUT_SECONDS, at_mount=True)
     except BaseException:
         await provider.close()
         raise

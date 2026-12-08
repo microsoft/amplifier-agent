@@ -234,3 +234,21 @@ async def test_missing_copilot_extra_fails_at_construction(monkeypatch):
     assert caught.value.category == "lifecycle"
     assert caught.value.remedy == "Install amplifier-agent[github-copilot]."
     assert caught.value.details == {"provider": "github-copilot"}
+
+
+async def test_copilot_runtime_download_failure_names_the_network(monkeypatch):
+    import copilot
+
+    class Client:
+        def __init__(self, **kwargs):
+            raise RuntimeError("Failed to download from https://github.com/fixture: offline")
+
+    monkeypatch.setattr(copilot, "CopilotClient", Client)
+    monkeypatch.setenv("GH_TOKEN", "fixture-token")
+    with pytest.raises(AgentError) as caught:
+        await create_agent(AgentOptions(provider="github-copilot", model="gpt-5"))
+    assert caught.value.code == "engine_unavailable"
+    assert caught.value.category == "lifecycle"
+    assert "Failed to download from https://github.com/fixture: offline" in caught.value.message
+    assert "network access to GitHub releases" in caught.value.remedy
+    assert caught.value.details == {"provider": "github-copilot"}
