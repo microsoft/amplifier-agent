@@ -57,10 +57,7 @@ if (present.join() !== [...platforms].sort().join())
 for (const platform of platforms) await verifyRuntime(platform);
 
 async function verifyRuntime(platform) {
-  for (const executable of [
-    `runtime/${platform}/amplifier-agent-engine`,
-    `runtime/${platform}/_internal/copilot_runtime/copilot`,
-  ]) {
+  for (const executable of [`runtime/${platform}/amplifier-agent-engine`]) {
     if (!packageManifest.publishConfig?.executableFiles?.includes(executable)) {
       throw new Error(`Preserve the executable permission in the npm archive: ${executable}`);
     }

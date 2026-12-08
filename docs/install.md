@@ -60,6 +60,8 @@ npm install amplifier-agent-ts@0.31.2
 ```
 
 The package includes its execution runtime and does not require Python, uv, or pnpm.
+The first `github-copilot` agent downloads the Copilot runtime; see
+[subscription authentication](providers.md#subscription-authentication).
 A Git dependency on this repository contains only source, without the compiled library
 or runtime, so install from npm or a build instead.
 

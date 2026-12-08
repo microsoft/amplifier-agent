@@ -93,6 +93,9 @@ Credential refresh may renew access to that same account.
 It is one provider even when its model catalog spans multiple model families.
 It needs the `github-copilot` extra ([install](install.md#python)); without it,
 agent construction fails `engine_unavailable`.
+The first `github-copilot` agent downloads the Copilot runtime from GitHub releases and
+caches it, so it needs network access. The cache is `copilot-sdk` in the agent process's
+user cache directory: `$XDG_CACHE_HOME` or `~/.cache` on Linux, `~/Library/Caches` on macOS.
 
 `openai-chatgpt` uses a ChatGPT subscription through OAuth device-code login, with
 cached tokens under `~/.amplifier/openai-chatgpt-oauth.json`. This is separate from

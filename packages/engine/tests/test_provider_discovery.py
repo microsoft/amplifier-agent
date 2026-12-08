@@ -731,7 +731,7 @@ async def test_copilot_listing_efforts_follow_live_rpc_not_inference_cache(monke
 
     module = pytest.importorskip("amplifier_module_provider_github_copilot.provider")
     from amplifier_module_provider_github_copilot.sdk_adapter import CopilotClientWrapper
-    from copilot.generated.rpc import ServerModelsApi
+    from copilot.rpc import ServerModelsApi
 
     transport: Any = SimpleNamespace(
         request=AsyncMock(

@@ -1,3 +1,4 @@
+import inspect
 import sys
 from types import SimpleNamespace
 
@@ -8,6 +9,7 @@ import pytest
 @pytest.mark.parametrize("with_tool", [False, True])
 async def test_copilot_ecosystem_adapter_captures_effects_and_disables_sdk_authority(monkeypatch, with_tool):
     import copilot
+    from copilot.session_events import AssistantUsageData
 
     sessions, prompts, effects, clients = [], [], [], []
 
@@ -20,7 +22,11 @@ async def test_copilot_ecosystem_adapter_captures_effects_and_disables_sdk_autho
 
         def on(self, handler):
             def adapted(event):
-                handler(SimpleNamespace(type=event["type"], data=SimpleNamespace(**event["data"])))
+                data = event["data"]
+                # The SDK delivers usage as its typed dataclass, every field present.
+                usage = event["type"] == "assistant.usage"
+                data = AssistantUsageData(model="gpt-5", **data) if usage else SimpleNamespace(**data)
+                handler(SimpleNamespace(type=event["type"], data=data))
 
             self.handler = adapted
             return lambda: None
@@ -68,8 +74,11 @@ async def test_copilot_ecosystem_adapter_captures_effects_and_disables_sdk_autho
         async def disconnect(self):
             self.disconnected = True
 
+    sdk_client = copilot.CopilotClient
+
     class Client:
         def __init__(self, **kwargs):
+            inspect.signature(sdk_client).bind(**kwargs)
             self.settings = kwargs
             self.stopped = False
             clients.append(self)
@@ -78,7 +87,7 @@ async def test_copilot_ecosystem_adapter_captures_effects_and_disables_sdk_autho
             return None
 
         async def get_auth_status(self):
-            return SimpleNamespace(isAuthenticated=True)
+            return SimpleNamespace(is_authenticated=True)
 
         async def create_session(self, **config):
             session = Session(config)
@@ -130,20 +139,18 @@ async def test_copilot_ecosystem_adapter_captures_effects_and_disables_sdk_autho
     assert all(client.stopped for client in clients)
     for session in sessions:
         assert session.config["model"] == "gpt-5"
-        assert session.config["enable_session_store"] is False
-        assert session.config["enable_host_git_operations"] is False
-        assert session.config["enable_skills"] is False
-        assert session.config["on_permission_request"] is not None
-        assert (
-            "record" in session.config["available_tools"]
-            if with_tool
-            else "record" not in session.config["available_tools"]
-        )
+        assert session.config["state"]["enable_cross_session_store"] is False
+        assert session.config["git"]["enable_host_git_operations"] is False
+        assert session.config["skills"]["enabled"] is False
+        assert session.config["permissions"]["on_request"] is not None
+        available = session.config["tools"]["available_tools"]
+        assert "record" in available if with_tool else "record" not in available
 
 
 @pytest.mark.parametrize("after_output", [False, True])
 async def test_copilot_retries_a_dropped_stream_only_before_output(monkeypatch, after_output):
     import copilot
+    from copilot.session_events import AssistantUsageData
 
     prompts = []
 
@@ -152,7 +159,11 @@ async def test_copilot_retries_a_dropped_stream_only_before_output(monkeypatch, 
 
         def on(self, handler):
             def adapted(event):
-                handler(SimpleNamespace(type=event["type"], data=SimpleNamespace(**event["data"])))
+                data = event["data"]
+                # The SDK delivers usage as its typed dataclass, every field present.
+                usage = event["type"] == "assistant.usage"
+                data = AssistantUsageData(model="gpt-5", **data) if usage else SimpleNamespace(**data)
+                handler(SimpleNamespace(type=event["type"], data=data))
 
             self.handler = adapted
             return lambda: None
@@ -184,7 +195,7 @@ async def test_copilot_retries_a_dropped_stream_only_before_output(monkeypatch, 
             return None
 
         async def get_auth_status(self):
-            return SimpleNamespace(isAuthenticated=True)
+            return SimpleNamespace(is_authenticated=True)
 
         async def create_session(self, **config):
             return Session()

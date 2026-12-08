@@ -302,7 +302,7 @@ def main() -> None:
         ("pathspec", "pathspec"),
         ("filelock", "filelock"),
         ("google.genai", "google-genai"),
-        ("copilot", "github-copilot-sdk"),
+        ("copilot", "microsoft-copilot-sdk"),
         ("primp", "primp"),
         ("ddgs", "ddgs"),
     )
@@ -331,23 +331,6 @@ def main() -> None:
     for package in ("mcp.client", "mcp.shared", "mcp.types"):
         command += ["--collect-submodules", package]
     command += ["--copy-metadata", "mcp"]
-    from copilot._cli_download import get_cached_cli_path
-
-    copilot_runtime = get_cached_cli_path()
-    if copilot_runtime is None:
-        subprocess.run(
-            [
-                sys.executable,
-                "-c",
-                "from copilot._cli_download import download_cli; download_cli()",
-            ],
-            check=True,
-            timeout=120,
-        )
-        copilot_runtime = get_cached_cli_path()
-    if copilot_runtime is None:
-        raise RuntimeError("The pinned Copilot runtime could not be prepared for the build.")
-    command += ["--add-binary", f"{copilot_runtime}:copilot_runtime"]
     if args.test:
         for module in ("runtime", "bootstrap", "scripted_provider", "carriage", "smart_tools"):
             command += ["--hidden-import", f"tests.support.{module}"]
