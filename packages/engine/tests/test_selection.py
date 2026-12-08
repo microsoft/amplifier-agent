@@ -57,6 +57,23 @@ def test_replay_keeps_text_and_tool_pairs_without_sealed_reasoning():
     assert messages[1]["content"][0]["signature"] == "seal"
 
 
+def test_replay_drops_text_blocks_that_only_carry_a_seal():
+    messages = [
+        {"role": "user", "content": "Run it"},
+        {
+            "role": "assistant",
+            "content": [
+                {"type": "text", "text": "Done.", "signature": "seal"},
+                {"type": "text", "text": "", "signature": "seal"},
+                {"type": "text", "text": " ", "thought_signature": "seal"},
+            ],
+        },
+    ]
+    replay = without_reasoning(messages)
+    assert replay[1]["content"] == [{"type": "text", "text": "Done."}]
+    assert messages[1]["content"][1] == {"type": "text", "text": "", "signature": "seal"}
+
+
 async def test_resume_whose_saved_provider_has_no_credentials_fails_provider_failed(monkeypatch, tmp_path):
     scripted = ScriptedFactory([{"text": "Reply"}])
     real = set()

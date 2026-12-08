@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import json
 from typing import Any
 
@@ -25,6 +26,7 @@ from tests.support.provider_services import (
     qualified_gemini_route,
     qualified_openai_route,
 )
+from tests.support.reasoning import reasoning_service
 
 
 def part_text(part: ContentPart) -> str:
@@ -474,7 +476,7 @@ def _gemini_images(body):
 GEMINI_PNG = {"mime_type": "image/png", "data": PNG}
 
 
-@pytest.mark.parametrize("model", ["gemini-3.8-flash", "gemini-4-carbon"])
+@pytest.mark.parametrize("model", ["gemini-3.8-flash", "gemini-4-neon", "gemini-4-carbon"])
 async def test_gemini_user_images_reach_the_native_request_from_content_and_history(monkeypatch, model):
     requests = []
     async with socket_server(provider_service("gemini", requests, reported_model=model)) as url:
@@ -538,3 +540,83 @@ async def test_gemini_images_on_a_model_without_image_input_fail_at_the_method(m
             assert caught.value.code == "image_unsupported"
             assert caught.value.remedy
     assert requests == []
+
+
+GEMINI_SEAL = base64.b64encode(b"seal-only part").decode()
+
+
+def _seal_gemini_reply(frame, request_number):
+    # Gemini closes a reply with a part that carries only a thought signature.
+    candidate = frame["candidates"][0]
+    if candidate.get("finishReason"):
+        candidate["content"]["parts"] = [{"text": "", "thoughtSignature": GEMINI_SEAL}]
+    return frame
+
+
+def _reject_empty_text(body):
+    for message in body["messages"]:
+        content = message["content"]
+        if isinstance(content, list) and any(
+            block.get("type") == "text" and not block["text"].strip() for block in content
+        ):
+            return "messages: text content blocks must be non-empty"
+    return None
+
+
+async def test_gemini_seal_only_text_is_replayed_on_gemini_and_dropped_on_a_switch(monkeypatch):
+    anthropic, gemini = [], []
+    async with (
+        socket_server(provider_service("anthropic", anthropic, request_validator=_reject_empty_text)) as anthropic_url,
+        socket_server(
+            provider_service("gemini", gemini, reasoning=True, frame_transform=_seal_gemini_reply)
+        ) as gemini_url,
+    ):
+        for provider, url in (("anthropic", anthropic_url), ("gemini", gemini_url)):
+            monkeypatch.setenv(KEY_ENV[provider], "fixture-api-key")
+            monkeypatch.setenv(URL_ENV[provider], url)
+        async with (
+            await create_agent(AgentOptions(provider="anthropic", model=MODELS["anthropic"])) as agent,
+            await agent.create_session(SessionOptions(persistence="ephemeral")) as session,
+        ):
+            for provider in ("anthropic", "gemini", "gemini", "anthropic"):
+                await session.set_model(provider, MODELS[provider])
+                result = await session.run(TurnInput([TextPart(f"On {provider}")]))
+                assert result.state == "success", result.error
+    assert len(anthropic) == len(gemini) == 2
+    replayed = [part for message in gemini[1]["contents"] for part in message["parts"]]
+    assert any(part.get("thoughtSignature") == GEMINI_SEAL and not part.get("text") for part in replayed)
+    assert GEMINI_SEAL not in json.dumps(anthropic[1])
+    assert "Wire reply" in json.dumps(anthropic[1])
+
+
+@pytest.mark.parametrize(("origin", "target"), [("anthropic", "openai"), ("openai", "gemini"), ("gemini", "anthropic")])
+async def test_reasoning_after_a_switch_is_replayed_while_the_provider_stays(monkeypatch, origin, target):
+    before, after = [], []
+
+    async def execute(arguments, context):
+        return "Effect recorded"
+
+    schema = {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object"}
+    tool = Tool("record", "Record a value", schema, execute)
+    application, signatures, validate = reasoning_service(target, after, tool="record")
+    async with (
+        socket_server(provider_service(origin, before)) as origin_url,
+        socket_server(application) as target_url,
+    ):
+        for provider, url in ((origin, origin_url), (target, target_url)):
+            monkeypatch.setenv(KEY_ENV[provider], "fixture-api-key")
+            monkeypatch.setenv(URL_ENV[provider], url)
+        async with (
+            await create_agent(
+                AgentOptions(provider=origin, model=MODELS[origin], tools=[tool], approvals="allow")
+            ) as agent,
+            await agent.create_session(SessionOptions(persistence="ephemeral")) as session,
+        ):
+            for provider in (origin, target, target):
+                await session.set_model(provider, MODELS[provider])
+                result = await session.run(TurnInput([TextPart(f"On {provider}")]))
+                assert result.state == "success", result.error
+    assert len(before) == 1
+    assert len(after) == 3
+    assert validate(after[1]) is None
+    assert signatures[0] in json.dumps(after[2])

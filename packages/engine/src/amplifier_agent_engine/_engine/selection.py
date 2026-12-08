@@ -96,8 +96,9 @@ def failed(config: ResolvedConfig, message: str) -> AgentError:
 def without_reasoning(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The conversation as another provider can replay it: text, tool calls, and results.
 
-    Reasoning blocks and sealed reasoning fields are dropped. Every message and tool call
-    id stays, so committed turn boundaries and call/result pairs are unchanged.
+    Reasoning blocks, sealed reasoning fields, and text blocks that only carry a seal are
+    dropped. Every message and tool call id stays, so committed turn boundaries and
+    call/result pairs are unchanged.
     """
     result = []
     for message in copy.deepcopy(messages):
@@ -108,13 +109,21 @@ def without_reasoning(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 message["content"] = [
                     _unsealed(block)
                     for block in content
-                    if not (isinstance(block, dict) and block.get("type") in REASONING_BLOCKS)
+                    if not (isinstance(block, dict) and (block.get("type") in REASONING_BLOCKS or _seal_only(block)))
                 ]
             calls = message.get("tool_calls")
             if isinstance(calls, list):
                 message["tool_calls"] = [_unsealed(call) for call in calls]
         result.append(message)
     return result
+
+
+def _seal_only(block: dict[str, Any]) -> bool:
+    # Gemini stores a trailing thought signature as a text block with empty text.
+    # Unsealed, it is an empty text block, which other providers reject.
+    return (
+        block.get("type") == "text" and not SEALED_FIELDS.isdisjoint(block) and not str(block.get("text") or "").strip()
+    )
 
 
 def _unsealed(block: Any) -> Any:

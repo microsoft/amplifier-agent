@@ -23,7 +23,7 @@ turns:
   - user: "Reply with exactly the word ready."
   - switch:
       provider: gemini
-      model: gemini-3.8-flash
+      model: gemini-4-hydrogen
   - user: "Reply with exactly the word still."
   - switch:
       provider: not-a-provider

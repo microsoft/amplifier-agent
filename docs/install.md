@@ -10,7 +10,7 @@ In an existing project, give `requires-python` the same upper bound, for example
 Install the Python binding from a release tag in your application directory.
 
 ```bash
-uv add "amplifier-agent[github-copilot] @ git+https://github.com/microsoft/amplifier-agent#subdirectory=packages/python" --tag v0.31.1
+uv add "amplifier-agent[github-copilot] @ git+https://github.com/microsoft/amplifier-agent#subdirectory=packages/python" --tag v0.31.2
 uv run python -c "import amplifier_agent; print(amplifier_agent.contract_versions)"
 ```
 
@@ -22,7 +22,7 @@ The `github-copilot` extra adds the `github-copilot` provider. To install withou
 drop `[github-copilot]`:
 
 ```bash
-uv add "amplifier-agent @ git+https://github.com/microsoft/amplifier-agent#subdirectory=packages/python" --tag v0.31.1
+uv add "amplifier-agent @ git+https://github.com/microsoft/amplifier-agent#subdirectory=packages/python" --tag v0.31.2
 ```
 
 Run the [Python quickstart](python/quickstart.md) with `uv run python hello.py`
@@ -56,7 +56,7 @@ The library is ESM; use an `.mjs` file or a project with `"type": "module"`.
 Install the package from npm:
 
 ```bash
-npm install amplifier-agent-ts@0.31.1
+npm install amplifier-agent-ts@0.31.2
 ```
 
 The package includes its execution runtime and does not require Python, uv, or pnpm.
@@ -70,7 +70,7 @@ the Python version the checkout pins. Run this from the directory that holds you
 application directory, and on macOS replace `linux-x64` with `darwin-arm64`:
 
 ```bash
-git clone --depth 1 --single-branch --branch v0.31.1 https://github.com/microsoft/amplifier-agent.git
+git clone --depth 1 --single-branch --branch v0.31.2 https://github.com/microsoft/amplifier-agent.git
 cd amplifier-agent
 uv run --frozen --package amplifier-agent-engine --extra github-copilot --group build python scripts/build_runtime.py --output packages/typescript/runtime/linux-x64
 cd packages/typescript
@@ -105,7 +105,7 @@ engine dependency, with every provider. Run this in your application directory
 (`uv init --python 3.14` first for a new project):
 
 ```bash
-uv add "amplifier-agent-http @ git+https://github.com/microsoft/amplifier-agent#subdirectory=packages/http" --tag v0.31.1
+uv add "amplifier-agent-http @ git+https://github.com/microsoft/amplifier-agent#subdirectory=packages/http" --tag v0.31.2
 ```
 
 To test local changes, install all three packages from the same checkout instead:
@@ -129,14 +129,14 @@ as a subprocess. To have the editor fetch and run it from a release tag, without
 separate install step, give it this command:
 
 ```bash
-uvx --from "git+https://github.com/microsoft/amplifier-agent@v0.31.1#subdirectory=packages/acp" amplifier-agent-acp
+uvx --from "git+https://github.com/microsoft/amplifier-agent@v0.31.2#subdirectory=packages/acp" amplifier-agent-acp
 ```
 
 To install it in a project instead (`uv init --python 3.14` first for a new one) and start it with
 `uv run amplifier-agent-acp` from that directory:
 
 ```bash
-uv add "amplifier-agent-acp @ git+https://github.com/microsoft/amplifier-agent#subdirectory=packages/acp" --tag v0.31.1
+uv add "amplifier-agent-acp @ git+https://github.com/microsoft/amplifier-agent#subdirectory=packages/acp" --tag v0.31.2
 ```
 
 To test local changes, have the editor run it from a checkout. The checkout's

@@ -174,7 +174,7 @@ wheels = [
 
 [[package]]
 name = "amplifier-agent"
-version = "0.31.1"
+version = "0.31.2"
 source = { editable = "packages/python" }
 dependencies = [
     { name = "amplifier-agent-engine" },
@@ -194,7 +194,7 @@ provides-extras = ["github-copilot"]
 
 [[package]]
 name = "amplifier-agent-acp"
-version = "0.31.1"
+version = "0.31.2"
 source = { editable = "packages/acp" }
 dependencies = [
     { name = "agent-client-protocol" },
@@ -209,7 +209,7 @@ requires-dist = [
 
 [[package]]
 name = "amplifier-agent-engine"
-version = "0.31.1"
+version = "0.31.2"
 source = { editable = "packages/engine" }
 dependencies = [
     { name = "amplifier-core" },
@@ -279,7 +279,7 @@ provides-extras = ["github-copilot"]
 
 [[package]]
 name = "amplifier-agent-http"
-version = "0.31.1"
+version = "0.31.2"
 source = { editable = "packages/http" }
 dependencies = [
     { name = "amplifier-agent", extra = ["github-copilot"] },
@@ -403,7 +403,7 @@ dependencies = [
 [[package]]
 name = "amplifier-module-provider-gemini"
 version = "1.0.0"
-source = { git = "https://github.com/microsoft/amplifier-module-provider-gemini#1dba4d5ece90e18fa34f6da38dcb8e9c21642701" }
+source = { git = "https://github.com/microsoft/amplifier-module-provider-gemini#7e4ff59595d05f89bf7d909cf870c794b86bf344" }
 dependencies = [
     { name = "google-genai" },
     { name = "httpx" },
