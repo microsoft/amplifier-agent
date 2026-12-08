@@ -8,7 +8,7 @@ evaluations:
       priced above the session's explicitly is honored rather than refused. The agent is anthropic/claude-sonnet-5.
       The task sets GEMINI_API_KEY and GOOGLE_API_KEY to empty strings (task.json env), so Gemini has no credential.
       1. Steps are numbered by index across turns and switches together: turn 0 (ready), switch 1
-         (gemini/gemini-3.8-flash), turn 2 (still), switch 3 (not-a-provider/x), switch 4
+         (gemini/gemini-4-hydrogen), turn 2 (still), switch 3 (not-a-provider/x), switch 4
          (anthropic/not-a-real-model-<nonce>, the nonce appearing in task.json turns[]), turn 5 (after), switch 6
          (anthropic/claude-sonnet-5), turn 7 (higher, with turn model claude-opus-5 in task.json turns[]).
       2. Read result.json: segments[0].turns[] (index, turn_id, state, content, error {code, message, remedy}),

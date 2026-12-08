@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.31.2 (2026-12-08)
+
+### Fixed
+
+- `gemini` sessions accept images on `gemini-4-neon`, and images in tool results on `gemini-4-carbon`. See
+  [images](docs/providers.md#images).
+- Switching a session from `gemini` to `anthropic` no longer fails the next turn with `provider_failed`.
+- `github-copilot` agents start again after the Copilot provider module moved to `microsoft-copilot-sdk` 2. The
+  TypeScript package no longer bundles the Copilot runtime: the first `github-copilot` agent downloads it.
+
 ## 0.31.1 (2026-12-07)
 
 ### Changed

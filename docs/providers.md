@@ -93,6 +93,10 @@ Credential refresh may renew access to that same account.
 It is one provider even when its model catalog spans multiple model families.
 It needs the `github-copilot` extra ([install](install.md#python)); without it,
 agent construction fails `engine_unavailable`.
+The first `github-copilot` agent downloads the Copilot runtime from GitHub releases and
+caches it, so it needs network access. The cache is `copilot-sdk` in the agent process's
+user cache directory: `$XDG_CACHE_HOME` or `~/.cache` on Linux, `~/Library/Caches` on macOS.
+When the download fails, agent construction fails `engine_unavailable`.
 
 `openai-chatgpt` uses a ChatGPT subscription through OAuth device-code login, with
 cached tokens under `~/.amplifier/openai-chatgpt-oauth.json`. This is separate from
@@ -199,9 +203,9 @@ not have a qualified image conversion. Gemini image input requires a model the G
 provider module lists for it and the standard Developer API endpoint,
 `https://generativelanguage.googleapis.com`; Vertex AI and other endpoints have no image
 conversion. That module lists fewer models for tool-result images than for user images:
-`gemini-3.8-flash` and `gemini-4-hydrogen` take both, `gemini-4-carbon` and
-`gemini-4-argon` take user images only. Gemini takes PNG, JPEG, and WebP images; a GIF
-fails `image_unsupported`. Images known at turn admission, including supplied history,
+`gemini-3.8-flash`, `gemini-4-neon`, `gemini-4-carbon`, and `gemini-4-hydrogen` take
+both, `gemini-4-argon` takes user images only. Gemini takes PNG, JPEG, and WebP images;
+a GIF fails `image_unsupported`. Images known at turn admission, including supplied history,
 fail `image_unsupported` at the method without consuming the first turn. Images first
 returned by a tool fail in `terminal` before the image-bearing request, rather than
 reaching the model as a notice. OpenAI and Gemini images belong in user messages or

@@ -1,10 +1,10 @@
 name: provider-gemini-image
 description: Images on Gemini. One turn sends a PNG as input, the next has the built-in read_file tool read another
-  PNG, and a third asks about the first image again, so each answer needs pixels that reached gemini/gemini-3.8-flash
+  PNG, and a third asks about the first image again, so each answer needs pixels that reached gemini/gemini-4-neon
   through user input, a tool result, or the replayed conversation.
 agent:
   provider: gemini
-  model: gemini-3.8-flash
+  model: gemini-4-neon
 requires_env: [[GEMINI_API_KEY, GOOGLE_API_KEY]]
 tools: [read_file]
 approvals: allow

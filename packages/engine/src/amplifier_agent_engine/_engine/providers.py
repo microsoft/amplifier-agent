@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextvars
 import copy
 import functools
 import inspect
 import os
-from pathlib import Path
-import sys
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
@@ -41,6 +40,9 @@ if TYPE_CHECKING:
 
 else:
     _CompletionHost = _NativeHost = _ResponsesHost = object
+
+# The Copilot provider module's own mount waits this long for the model catalog.
+_COPILOT_CATALOG_TIMEOUT_SECONDS = 10.0
 
 
 class _SelectionPolicy(_CompletionHost):
@@ -498,20 +500,32 @@ async def _copilot(config: ResolvedConfig, coordinator: Any, params: dict[str, A
             details={"provider": "github-copilot"},
         ) from exc
 
-    bundled = Path(getattr(sys, "_MEIPASS", "")) / "copilot_runtime" / "copilot"
-    connection = RuntimeConnection.for_stdio(path=str(bundled)) if bundled.is_file() else None
-    client = CopilotClient(
-        github_token=config.api_key,
+    # SDK 2 defaults to an in-process runtime; the provider's isolation needs a spawned child process.
+    runtime = RuntimeConnection.for_spawned_stdio(
         env=scrub_sdk_env(config.connection["environment"]),
         base_directory=config.connection["home"],
-        mode="copilot-cli",
-        connection=connection,
     )
+    # On a cold cache the constructor downloads the Copilot runtime, which must not block the event loop.
+    try:
+        client = await asyncio.to_thread(
+            CopilotClient,
+            mode="coding-agent",
+            runtime=runtime,
+            github={"token": config.api_key} if config.api_key else None,
+        )
+    except (RuntimeError, OSError) as exc:
+        raise AgentError(
+            "engine_unavailable",
+            "lifecycle",
+            f"The Copilot runtime could not be prepared: {exc}",
+            "Allow network access to GitHub releases so the runtime can be downloaded, then construct the agent again.",
+            details={"provider": "github-copilot"},
+        ) from exc
     try:
         await client.start()
         auth = await client.get_auth_status()
         require(
-            auth.isAuthenticated,
+            auth.is_authenticated,
             config.provider,
             "Set a Copilot token or complete SDK login before constructing the agent.",
         )
@@ -526,4 +540,11 @@ async def _copilot(config: ResolvedConfig, coordinator: Any, params: dict[str, A
             finally:
                 await client.stop()
 
-    return Provider(config=params, coordinator=coordinator, client=CopilotClientWrapper(sdk_client=client))
+    provider = Provider(config=params, coordinator=coordinator, client=CopilotClientWrapper(sdk_client=client))
+    # Mounting loads the model catalog the first turn's reasoning effort check reads; the engine does not mount.
+    try:
+        await provider.warm_model_metadata(_COPILOT_CATALOG_TIMEOUT_SECONDS, at_mount=True)
+    except BaseException:
+        await provider.close()
+        raise
+    return provider

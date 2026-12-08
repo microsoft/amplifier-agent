@@ -3,6 +3,7 @@
 import json
 import os
 from types import SimpleNamespace
+from typing import Any
 
 from amplifier_agent import AgentError, AgentOptions, SessionOptions, TextPart, TurnInput, create_agent
 import pytest
@@ -302,10 +303,18 @@ async def test_chat_completions_never_sends_the_default(monkeypatch):
     assert all("reasoning_effort" not in body for body in requests)
 
 
-def copilot_fixture(monkeypatch):
+def copilot_fixture(monkeypatch, descriptions=()):
     import copilot
+    from copilot.rpc import ServerModelsApi
+    from copilot.session_events import AssistantUsageData
 
     sessions = []
+
+    async def request(method, params, **kwargs):
+        assert method == "models.list"
+        return {"models": list(descriptions)}
+
+    transport: Any = SimpleNamespace(request=request)
 
     class Session:
         session_id = "fixture-session"
@@ -315,7 +324,11 @@ def copilot_fixture(monkeypatch):
 
         def on(self, handler):
             def adapted(event):
-                handler(SimpleNamespace(type=event["type"], data=SimpleNamespace(**event["data"])))
+                data = event["data"]
+                # The SDK delivers usage as its typed dataclass, every field present.
+                usage = event["type"] == "assistant.usage"
+                data = AssistantUsageData(model="gpt-5", **data) if usage else SimpleNamespace(**data)
+                handler(SimpleNamespace(type=event["type"], data=data))
 
             self.handler = adapted
             return lambda: None
@@ -334,6 +347,8 @@ def copilot_fixture(monkeypatch):
             return None
 
     class Client:
+        rpc = SimpleNamespace(models=ServerModelsApi(transport))
+
         def __init__(self, **kwargs):
             pass
 
@@ -341,7 +356,7 @@ def copilot_fixture(monkeypatch):
             return None
 
         async def get_auth_status(self):
-            return SimpleNamespace(isAuthenticated=True)
+            return SimpleNamespace(is_authenticated=True)
 
         async def create_session(self, **config):
             session = Session(config)
@@ -359,8 +374,8 @@ def copilot_fixture(monkeypatch):
     return sessions
 
 
-async def copilot_turn(monkeypatch, effort):
-    sessions = copilot_fixture(monkeypatch)
+async def copilot_turn(monkeypatch, effort, descriptions=()):
+    sessions = copilot_fixture(monkeypatch, descriptions)
     async with (
         await create_agent(AgentOptions(provider="github-copilot", model="gpt-5", tools=[])) as agent,
         await agent.create_session(SessionOptions(persistence="ephemeral")) as session,
@@ -374,13 +389,25 @@ async def copilot_turn(monkeypatch, effort):
 async def test_copilot_sends_a_named_value_as_the_session_reasoning_effort(monkeypatch):
     events, sessions = await copilot_turn(monkeypatch, "low")
     assert events[0].payload.reasoning_effort == "low"
-    assert [session.config.get("reasoning_effort") for session in sessions] == ["low"]
+    assert [session.config.get("inference", {}).get("reasoning_effort") for session in sessions] == ["low"]
+
+
+async def test_copilot_first_turn_sends_the_default_the_catalog_reports(monkeypatch):
+    described = {
+        "id": "gpt-5",
+        "name": "gpt-5",
+        "capabilities": {"supports": {"reasoningEffort": True}},
+        "supportedReasoningEfforts": ["low", "medium", "high"],
+    }
+    events, sessions = await copilot_turn(monkeypatch, None, [described])
+    assert events[0].payload.reasoning_effort == "medium"
+    assert [session.config.get("inference", {}).get("reasoning_effort") for session in sessions] == ["medium"]
 
 
 async def test_copilot_without_model_metadata_never_sends_the_default(monkeypatch):
     events, sessions = await copilot_turn(monkeypatch, None)
     assert events[0].payload.reasoning_effort is None
-    assert all("reasoning_effort" not in session.config for session in sessions)
+    assert all("reasoning_effort" not in session.config.get("inference", {}) for session in sessions)
 
 
 async def vllm_turn(monkeypatch, effort):

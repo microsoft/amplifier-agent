@@ -175,7 +175,7 @@ async def test_discovery_and_selection_use_a_new_models_exact_policy(monkeypatch
 
 async def test_copilot_lists_the_efforts_its_model_descriptions_report(monkeypatch):
     import copilot
-    from copilot.generated.rpc import ServerModelsApi
+    from copilot.rpc import ServerModelsApi
 
     def described(model, supports, efforts=()):
         return {
@@ -207,7 +207,7 @@ async def test_copilot_lists_the_efforts_its_model_descriptions_report(monkeypat
             return None
 
         async def get_auth_status(self):
-            return SimpleNamespace(isAuthenticated=True)
+            return SimpleNamespace(is_authenticated=True)
 
         async def stop(self):
             return None

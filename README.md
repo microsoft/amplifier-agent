@@ -71,7 +71,7 @@ You need [uv](https://docs.astral.sh/uv/), Git, and a project on Python 3.12, 3.
 `uv init --python 3.14` first; uv installs that Python if you do not have it.
 
 ```bash
-uv add "amplifier-agent[github-copilot] @ git+https://github.com/microsoft/amplifier-agent#subdirectory=packages/python" --tag v0.31.1
+uv add "amplifier-agent[github-copilot] @ git+https://github.com/microsoft/amplifier-agent#subdirectory=packages/python" --tag v0.31.2
 ```
 
 ### TypeScript

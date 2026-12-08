@@ -352,7 +352,9 @@ def called(content):
     [
         ("gemini-3.8-flash", True, True, True),
         ("gemini-4-hydrogen", True, True, True),
-        ("gemini-4-carbon", True, True, False),
+        ("gemini-4-neon", True, True, True),
+        ("gemini-4-carbon", True, True, True),
+        ("gemini-4-argon", True, True, False),
         ("gemini-2.5-flash", True, True, False),
         ("gemini-unlisted", True, False, False),
         ("gemini-3.8-flash", False, False, False),
@@ -375,7 +377,9 @@ async def test_gemini_image_support_follows_the_provider_conversion(gemini, mode
         assert refusal.remedy
 
 
-@pytest.mark.parametrize("model", ["gemini-3.8-flash", "gemini-4-hydrogen", "gemini-4-carbon"])
+@pytest.mark.parametrize(
+    "model", ["gemini-3.8-flash", "gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon", "gemini-4-argon"]
+)
 def test_gemini_tool_result_decision_agrees_with_the_real_conversion(gemini, model):
     native = gemini()
     _, contents = native._convert_messages(called([{"type": "text", "text": "Here"}, image()]), model=model)

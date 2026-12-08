@@ -1,6 +1,6 @@
 {
   "name": "amplifier-agent-ts",
-  "version": "0.31.1",
+  "version": "0.31.2",
   "description": "Amplifier Agent TypeScript binding",
   "license": "MIT",
   "repository": {
@@ -27,9 +27,7 @@
   "publishConfig": {
     "executableFiles": [
       "runtime/linux-x64/amplifier-agent-engine",
-      "runtime/linux-x64/_internal/copilot_runtime/copilot",
-      "runtime/darwin-arm64/amplifier-agent-engine",
-      "runtime/darwin-arm64/_internal/copilot_runtime/copilot"
+      "runtime/darwin-arm64/amplifier-agent-engine"
     ]
   },
   "scripts": {
@@ -41,12 +39,12 @@
     "test": "tsc -p tsconfig.build.json && uv run --no-sync python ../../scripts/build_runtime.py --check --test --output runtime/$(node -p process.platform)-$(node -p process.arch) && tsx --test test/*.test.ts test/engine/*.test.ts"
   },
   "dependencies": {
-    "lossless-json": "^4.3.1"
+    "lossless-json": "^4.3.4"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.5.14",
-    "@types/node": "^22.20.1",
-    "tsx": "^4.23.13",
+    "@biomejs/biome": "2.6.10",
+    "@types/node": "^22.20.7",
+    "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   }
 }

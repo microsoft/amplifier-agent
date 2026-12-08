@@ -1,6 +1,6 @@
 name: switch_provider
 description: Switching provider and model on a live session. One durable session starts on anthropic/claude-sonnet-5,
-  switches to openai/gpt-6.1-sol, then gemini/gemini-3.8-flash, then back to anthropic/claude-sonnet-5 between turns,
+  switches to openai/gpt-6.1-sol, then gemini/gemini-4-hydrogen, then back to anthropic/claude-sonnet-5 between turns,
   running a bash command on each provider and recalling earlier turns across every switch. It then switches to
   openai/gpt-6.1-sol again; after a restart the session resumes on that saved selection, not the agent's anthropic
   default, and still recalls the first turn.
@@ -27,7 +27,7 @@ turns:
       reply with the code and the command's output, separated by a space."
   - switch:
       provider: gemini
-      model: gemini-3.8-flash
+      model: gemini-4-hydrogen
   - user: "Use the bash tool to run exactly this command: echo gamma-{{nonce}}   Then reply with only the command's
       output."
   - switch:
