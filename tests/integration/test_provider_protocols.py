@@ -519,6 +519,29 @@ async def test_gemini_images_of_earlier_turns_reach_later_turns_resume_and_fork(
     assert [_gemini_images(body) for body in requests] == [[GEMINI_PNG]] * 4
 
 
+async def test_gemini_first_request_fits_the_listed_model_window(monkeypatch):
+    # About 190,000 estimated tokens: past a 200,000-token default budget's compaction point, well inside the
+    # listed 1,048,576-token window.
+    history = [
+        ConversationMessage(role, [TextPart(f"{role} {index} " + "w" * 95_000)])
+        for index in range(4)
+        for role in ("user", "assistant")
+    ]
+    requests = []
+    async with socket_server(provider_service("gemini", requests)) as url:
+        monkeypatch.setenv("GOOGLE_API_KEY", "fixture-api-key")
+        monkeypatch.setenv("GOOGLE_GEMINI_BASE_URL", url)
+        async with (
+            await create_agent(AgentOptions(provider="gemini", model=MODELS["gemini"])) as agent,
+            await agent.create_session(SessionOptions(persistence="ephemeral")) as session,
+        ):
+            turn = await session.start_turn(TurnInput([TextPart("Continue")], history=history))
+            events = [event async for event in turn.events()]
+    assert events[-1].payload.state == "success"
+    assert [event for event in events if event.type == "progress" and "context" in event.payload.data] == []
+    assert len(requests[0]["contents"]) == len(history) + 1
+
+
 @pytest.mark.parametrize("history", [False, True])
 async def test_gemini_images_on_a_model_without_image_input_fail_at_the_method(monkeypatch, history):
     requests = []

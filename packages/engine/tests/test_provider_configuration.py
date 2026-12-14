@@ -204,6 +204,20 @@ async def test_openai_native_input_count_follows_client_route(monkeypatch, base_
 )
 async def test_gemini_native_input_count_follows_client_route(monkeypatch, base_url, reason):
     provider = await _constructed(monkeypatch, "gemini", "gemini-2.5-pro", "GOOGLE_GEMINI_BASE_URL", base_url)
+
+    async def listed(self):
+        return [
+            {
+                "id": "gemini-2.5-pro",
+                "context_window": 1_048_576,
+                "max_output_tokens": 65_536,
+                "generation_methods": ["generateContent", "countTokens"],
+            }
+        ]
+
+    # The provider counts only a model its model list describes; every count loads the list first.
+    monkeypatch.setattr(type(provider), "_fetch_discovery_models", listed)
+    await provider.list_models()
     assert provider._native_counting_unavailable_reason("gemini-2.5-pro") == reason
 
 

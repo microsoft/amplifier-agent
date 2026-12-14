@@ -57,7 +57,11 @@ async def prepare_skills(runtime: Any) -> list[RegisteredTool]:
                 f"No valid skills were found at {source}.",
                 "Add SKILL.md files with a name and description to the skill source.",
             )
+        files: list[Path] = []
         for name, metadata in discovered.items():
+            # Directory discovery records each skill's file; only a skill from an MCP server has none.
+            assert metadata.path is not None
+            files.append(metadata.path)
             if not metadata.path.resolve().is_relative_to(directory):
                 raise refusal(
                     f"The skill file escapes its configured source: {metadata.path}.",
@@ -68,7 +72,7 @@ async def prepare_skills(runtime: Any) -> list[RegisteredTool]:
                     f"Duplicate skill name: {name}.", "Give skills distinct names across all configured sources."
                 )
             metadata_by_name[name] = metadata
-        for name, paths in agent_catalogue(directory, [item.path for item in discovered.values()]).items():
+        for name, paths in agent_catalogue(directory, files).items():
             agents.setdefault(name, []).extend(paths)
 
     for source in runtime.config.skills:

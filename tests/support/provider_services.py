@@ -16,6 +16,19 @@ import yarl
 
 MODELS = {"anthropic": "claude-sonnet-5", "openai": "gpt-5", "gemini": "gemini-2.5-flash"}
 KEY_ENV = {"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY", "gemini": "GOOGLE_API_KEY"}
+# The models the Gemini fixture lists, as the Developer API reports them. The Gemini provider module reads its
+# model limits from this list before it generates or counts.
+GEMINI_LISTED = (
+    "gemini-2.5-flash",
+    "gemini-2.5-pro",
+    "gemini-3.5-flash",
+    "gemini-3.7-flash",
+    "gemini-3.8-flash",
+    "gemini-4-argon",
+    "gemini-4-carbon",
+    "gemini-4-hydrogen",
+    "gemini-4-neon",
+)
 URL_ENV = {
     "anthropic": "ANTHROPIC_BASE_URL",
     "openai": "OPENAI_BASE_URL",
@@ -193,6 +206,12 @@ def provider_service(
         "gemini": ["/v1beta/models/{model:path}", "/v1/models/{model:path}"],
     }[provider]
     routes = [Route(path, complete, methods=["POST"]) for path in paths]
+    if provider == "gemini":
+
+        async def listing(request):
+            return JSONResponse({"models": [_gemini_model(model) for model in GEMINI_LISTED]})
+
+        routes = [Route(path, listing, methods=["GET"]) for path in ("/v1beta/models", "/v1/models")] + routes
     if provider == "openai":
 
         async def count(request):
@@ -200,6 +219,17 @@ def provider_service(
 
         routes.append(Route("/v1/responses/input_tokens", count, methods=["POST"]))
     return Starlette(routes=routes)
+
+
+def _gemini_model(model):
+    return {
+        "name": f"models/{model}",
+        "displayName": model,
+        "inputTokenLimit": 1_048_576,
+        "outputTokenLimit": 65_536,
+        "supportedGenerationMethods": ["generateContent", "countTokens", "createCachedContent", "batchGenerateContent"],
+        "thinking": True,
+    }
 
 
 def _anthropic(model, tool, reasoning, usage, arguments=None, late_signature=False):

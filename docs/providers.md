@@ -79,6 +79,8 @@ without a request.
   Messages and Responses endpoints.
 - **Gemini:** `GOOGLE_GEMINI_BASE_URL` selects the generateContent endpoint.
   `GOOGLE_API_KEY` takes precedence over `GEMINI_API_KEY` when both are set.
+  The endpoint must also serve the model list (`GET /v1beta/models`), which the provider
+  reads each model's limits from; without it, every turn fails `provider_failed`.
 
 Endpoint and authentication settings configure the connection.
 `extra_request_params` contains provider request fields, not connection credentials.
@@ -164,8 +166,9 @@ from the provider's own model knowledge:
 anthropic                             the model's capabilities; a model without thinking takes none
 openai  azure-openai                 the OpenAI API provider's per-model request policy;
                                       a non-reasoning model takes none
-openai-chatgpt                       the subscription provider's own pro restriction;
-                                      other registered efforts are forwarded for backend validation
+openai-chatgpt                       the subscription provider's own pro restriction and the
+                                      models it refuses none for; other registered efforts are
+                                      forwarded for backend validation
 gemini                                minimal, low, medium, high where the model has that thinking
                                       level; Gemini 2.x takes none
 github-copilot                        the live model list

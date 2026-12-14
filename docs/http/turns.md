@@ -22,7 +22,7 @@ curl -N localhost:9099/v1/amplifier/turns \
   -H "Authorization: Bearer $AMPLIFIER_AGENT_FACE_TOKEN" \
   -H "Content-Type: application/json" \
   -H "Amplifier-Session-Id: orchard-planning-01" \
-  -d '{"model": "openai/gpt-6.1-sol", "reasoning_effort": "medium", "approvals": "ask",
+  -d '{"model": "openai/gpt-6.2-sol", "reasoning_effort": "medium", "approvals": "ask",
        "messages": [{"role": "user", "content": "Add a README to this project."}]}'
 ```
 

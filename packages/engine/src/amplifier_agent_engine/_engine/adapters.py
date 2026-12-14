@@ -1029,6 +1029,10 @@ class AmplifierRuntime:
                         "An automatic skill cannot refine the active primary model.",
                         "Remove auto-load and use context: fork to execute the skill on another model.",
                     )
+            # The context sizes every request from the window the provider reports.
+            load_model_list = getattr(self.provider, "load_model_list", None)
+            if callable(load_model_list):
+                await load_model_list()
             await self.core.execute(entry)
             if self.context.entry_token is not None:
                 raise RuntimeError("The execution did not consume its structured entry")

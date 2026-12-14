@@ -243,6 +243,18 @@ async def create_provider(config: ResolvedConfig, coordinator: Any) -> Any:
                 self._agent_native_model = None
                 return await super().complete(preserve_context(request, native_roles=False), **kwargs)
 
+            async def load_model_list(self) -> None:
+                """Load the model list the module reads each model's window from.
+
+                The module loads it on its first ``complete``, after the context has already sized the
+                request against no window. A failure stays with the module, which raises it from that
+                ``complete``.
+                """
+                try:
+                    await self._model_catalog()
+                except Exception:
+                    return
+
             def _convert_to_chat_response(self, response: Any, **kwargs: Any) -> Any:
                 actual = getattr(response, "model_version", None) or self._agent_native_model
                 if actual:
