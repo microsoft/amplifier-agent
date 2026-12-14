@@ -183,8 +183,10 @@ async def test_provider_protocol_preserves_tools_and_full_replay(monkeypatch, pr
 
 
 # Retries each provider module makes on a transient failure. Gemini streams without retrying.
-RETRIES = {"anthropic": 5, "openai": 5, "gemini": 0}
+RETRIES = {"anthropic": 5, "openai": 5, "gemini": 5}
 RETRYING = [provider for provider in MODELS if RETRIES[provider]]
+# The Gemini provider module retries a failed status, not a dropped connection.
+DROP_RETRYING = [provider for provider in RETRYING if provider != "gemini"]
 
 
 async def run_turn(monkeypatch, provider, service):
@@ -232,8 +234,11 @@ async def test_provider_protocol_transient_failure_is_retried_then_named(monkeyp
     assert len(requests) == 1 + RETRIES[provider]
 
 
-@pytest.mark.parametrize("provider", RETRYING)
-@pytest.mark.parametrize("failure", [{"failure": 503}, {"failure": 429}, {"drop": "before_output"}])
+@pytest.mark.parametrize(
+    ("provider", "failure"),
+    [(provider, {"failure": status}) for provider in RETRYING for status in (503, 429)]
+    + [(provider, {"drop": "before_output"}) for provider in DROP_RETRYING],
+)
 async def test_provider_transient_failure_before_output_is_retried_once_cleanly(monkeypatch, provider, failure):
     requests = []
     events = await run_turn(monkeypatch, provider, provider_service(provider, requests, failing=1, **failure))
@@ -244,7 +249,7 @@ async def test_provider_transient_failure_before_output_is_retried_once_cleanly(
     assert len(requests) == 2
 
 
-@pytest.mark.parametrize("provider", RETRYING)
+@pytest.mark.parametrize("provider", DROP_RETRYING)
 @pytest.mark.parametrize("drop", ["after_reasoning", "after_output"])
 async def test_provider_drop_after_output_began_is_retryable_without_repeating(monkeypatch, provider, drop):
     requests = []

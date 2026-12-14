@@ -22,6 +22,8 @@
 - Tool calls on MCP servers work again with the current MCP module. Every call failed `tool_callback_failed`.
 - The first request of a `gemini` session is sized to the model's context window again. With the current Gemini
   provider module it was compacted to a 200,000-token default.
+- `gemini` retries a rate limit or a server error before any output streams, as the other providers do. See
+  [errors](docs/concepts/errors.md).
 
 ## 0.31.2 (2026-12-08)
 
