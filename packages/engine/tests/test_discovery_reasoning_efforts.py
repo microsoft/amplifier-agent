@@ -115,7 +115,9 @@ def test_openai_efforts_use_the_exact_provider_request_policy(monkeypatch, provi
     ("model", "expected"),
     [
         ("gpt-5.5", reasoning.EFFORTS),
-        ("gpt-6.2-sol", reasoning.EFFORTS),
+        ("gpt-6.1-sol", reasoning.EFFORTS),
+        ("gpt-6.2-sol", ("minimal", "low", "medium", "high", "xhigh", "max")),
+        ("gpt-6.3-astra", ("minimal", "low", "medium", "high", "xhigh", "max")),
         ("gpt-5.5-pro", ("medium", "high", "xhigh")),
         ("gpt-5.5-pro-2026-04-23", ("medium", "high", "xhigh")),
         ("gpt-4.1", ()),
@@ -131,9 +133,10 @@ def test_chatgpt_uses_its_own_effort_validation_not_the_api_registry(monkeypatch
     assert reasoning.support("openai-chatgpt", model) == expected
     for effort in reasoning.EFFORTS:
         if expected and effort not in expected:
-            with pytest.raises(AgentError) as caught:
-                reasoning.sent("openai-chatgpt", model, effort)
-            assert caught.value.code == "selector_rejected"
+            for refuse in (reasoning.check, reasoning.sent):
+                with pytest.raises(AgentError) as caught:
+                    refuse("openai-chatgpt", model, effort)
+                assert caught.value.code == "selector_rejected"
         else:
             assert reasoning.sent("openai-chatgpt", model, effort) == (effort if expected else None)
     assert reasoning.sent("openai-chatgpt", model, None) == ("medium" if expected else None)

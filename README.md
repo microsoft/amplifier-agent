@@ -71,7 +71,7 @@ You need [uv](https://docs.astral.sh/uv/), Git, and a project on Python 3.12, 3.
 `uv init --python 3.14` first; uv installs that Python if you do not have it.
 
 ```bash
-uv add "amplifier-agent[github-copilot] @ git+https://github.com/microsoft/amplifier-agent#subdirectory=packages/python" --tag v0.31.2
+uv add "amplifier-agent[github-copilot] @ git+https://github.com/microsoft/amplifier-agent#subdirectory=packages/python" --tag v0.31.3
 ```
 
 ### TypeScript
@@ -108,7 +108,7 @@ async def main():
     async with await create_agent(
         AgentOptions(
             provider="openai",
-            model="gpt-6.1-sol",
+            model="gpt-6.2-sol",
         )
     ) as agent:
         session = await agent.create_session(SessionOptions(persistence="ephemeral"))
@@ -149,7 +149,7 @@ async def main():
     async with await create_agent(
         AgentOptions(
             provider="openai",
-            model="gpt-6.1-sol",
+            model="gpt-6.2-sol",
             working_directory=".",
             approvals=approve,
         )

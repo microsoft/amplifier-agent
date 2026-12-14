@@ -22,7 +22,7 @@ from amplifier_agent_engine._engine.provider_inputs import (
     text_parts,
     wire_tool_content,
 )
-from amplifier_agent_engine._engine.provider_policy import annotate_response, input_budget, rejected
+from amplifier_agent_engine._engine.provider_policy import annotate_response, input_budget, rejected, request_failed
 from amplifier_agent_engine._records import AgentError
 
 if TYPE_CHECKING:
@@ -238,10 +238,38 @@ async def create_provider(config: ResolvedConfig, coordinator: Any) -> Any:
         class GeminiAdapter(_NativeResponse, GeminiProvider):
             _agent_provider_id = "gemini"
             _agent_native_model: str | None = None
+            _agent_model_list_error: Exception | None = None
 
             async def complete(self, request: Any, **kwargs: Any) -> Any:
+                failure = self._agent_model_list_error
+                if failure is not None:
+                    # The module would raise its stored listing failure, which a 404 makes read as an unknown model.
+                    model = kwargs.get("model") or self.default_model
+                    raise request_failed(
+                        self._agent_provider_id,
+                        model,
+                        failure,
+                        "The provider's model list request failed.",
+                        "Check provider credentials and availability, and that the endpoint serves the model list, "
+                        "before starting another turn.",
+                        provider_message=str(failure),
+                    )
                 self._agent_native_model = None
                 return await super().complete(preserve_context(request, native_roles=False), **kwargs)
+
+            async def load_model_list(self) -> None:
+                """Load the model list the module reads each model's window from.
+
+                The module loads it on its first ``complete``, after the context has already sized the
+                request against no window. The module keeps a failed attempt until a refresh, so a call
+                after a failure refreshes. While the latest attempt has failed, ``complete`` fails with it.
+                """
+                retry = self._agent_model_list_error is not None
+                self._agent_model_list_error = None
+                try:
+                    await self._model_catalog(refresh=retry)
+                except Exception as error:
+                    self._agent_model_list_error = error
 
             def _convert_to_chat_response(self, response: Any, **kwargs: Any) -> Any:
                 actual = getattr(response, "model_version", None) or self._agent_native_model

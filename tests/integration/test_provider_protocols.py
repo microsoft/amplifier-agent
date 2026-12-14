@@ -183,8 +183,10 @@ async def test_provider_protocol_preserves_tools_and_full_replay(monkeypatch, pr
 
 
 # Retries each provider module makes on a transient failure. Gemini streams without retrying.
-RETRIES = {"anthropic": 5, "openai": 5, "gemini": 0}
+RETRIES = {"anthropic": 5, "openai": 5, "gemini": 5}
 RETRYING = [provider for provider in MODELS if RETRIES[provider]]
+# The Gemini provider module retries a failed status, not a dropped connection.
+DROP_RETRYING = [provider for provider in RETRYING if provider != "gemini"]
 
 
 async def run_turn(monkeypatch, provider, service):
@@ -232,8 +234,11 @@ async def test_provider_protocol_transient_failure_is_retried_then_named(monkeyp
     assert len(requests) == 1 + RETRIES[provider]
 
 
-@pytest.mark.parametrize("provider", RETRYING)
-@pytest.mark.parametrize("failure", [{"failure": 503}, {"failure": 429}, {"drop": "before_output"}])
+@pytest.mark.parametrize(
+    ("provider", "failure"),
+    [(provider, {"failure": status}) for provider in RETRYING for status in (503, 429)]
+    + [(provider, {"drop": "before_output"}) for provider in DROP_RETRYING],
+)
 async def test_provider_transient_failure_before_output_is_retried_once_cleanly(monkeypatch, provider, failure):
     requests = []
     events = await run_turn(monkeypatch, provider, provider_service(provider, requests, failing=1, **failure))
@@ -244,7 +249,7 @@ async def test_provider_transient_failure_before_output_is_retried_once_cleanly(
     assert len(requests) == 2
 
 
-@pytest.mark.parametrize("provider", RETRYING)
+@pytest.mark.parametrize("provider", DROP_RETRYING)
 @pytest.mark.parametrize("drop", ["after_reasoning", "after_output"])
 async def test_provider_drop_after_output_began_is_retryable_without_repeating(monkeypatch, provider, drop):
     requests = []
@@ -517,6 +522,73 @@ async def test_gemini_images_of_earlier_turns_reach_later_turns_resume_and_fork(
                 assert (await forked.run(TurnInput([TextPart("And now?")]))).state == "success"
         assert blocked == []
     assert [_gemini_images(body) for body in requests] == [[GEMINI_PNG]] * 4
+
+
+async def test_gemini_first_request_fits_the_listed_model_window(monkeypatch):
+    # About 190,000 estimated tokens: past a 200,000-token default budget's compaction point, well inside the
+    # listed 1,048,576-token window.
+    history = [
+        ConversationMessage(role, [TextPart(f"{role} {index} " + "w" * 95_000)])
+        for index in range(4)
+        for role in ("user", "assistant")
+    ]
+    requests = []
+    async with socket_server(provider_service("gemini", requests)) as url:
+        monkeypatch.setenv("GOOGLE_API_KEY", "fixture-api-key")
+        monkeypatch.setenv("GOOGLE_GEMINI_BASE_URL", url)
+        async with (
+            await create_agent(AgentOptions(provider="gemini", model=MODELS["gemini"])) as agent,
+            await agent.create_session(SessionOptions(persistence="ephemeral")) as session,
+        ):
+            turn = await session.start_turn(TurnInput([TextPart("Continue")], history=history))
+            events = [event async for event in turn.events()]
+    assert events[-1].payload.state == "success"
+    assert [event for event in events if event.type == "progress" and "context" in event.payload.data] == []
+    assert len(requests[0]["contents"]) == len(history) + 1
+
+
+# Requests one Gemini model list attempt makes: the module retries a server error five times and a refusal never.
+LIST_ATTEMPTS = {404: 1, 500: 6}
+
+
+async def gemini_turns(monkeypatch, service, count):
+    async with socket_server(service) as url:
+        monkeypatch.setenv("GOOGLE_API_KEY", "fixture-api-key")
+        monkeypatch.setenv("GOOGLE_GEMINI_BASE_URL", url)
+        async with (
+            await create_agent(AgentOptions(provider="gemini", model=MODELS["gemini"])) as agent,
+            await agent.create_session(SessionOptions(persistence="ephemeral")) as session,
+        ):
+            return [await session.run(TurnInput([TextPart(f"Turn {index}")])) for index in range(count)]
+
+
+@pytest.mark.parametrize("status", LIST_ATTEMPTS)
+async def test_gemini_model_list_failure_fails_each_turn_as_a_provider_failure(monkeypatch, status):
+    requests, listings = [], []
+    service = provider_service("gemini", requests, listings=listings, list_failure=status)
+    results = await gemini_turns(monkeypatch, service, 2)
+    for result in results:
+        assert result.state == "failure"
+        assert result.error is not None
+        assert (result.error.code, result.error.category) == ("provider_failed", "provider")
+        assert "model list" in result.error.message
+        assert "model list" in result.error.remedy
+    assert requests == []
+    # Each turn tries the list again, once.
+    assert len(listings) == 2 * LIST_ATTEMPTS[status]
+
+
+@pytest.mark.parametrize("failing", [0, LIST_ATTEMPTS[500]])
+async def test_gemini_model_list_is_fetched_once_and_retried_after_a_failed_turn(monkeypatch, failing):
+    requests, listings = [], []
+    service = provider_service("gemini", requests, listings=listings, list_failure=500, list_failing=failing)
+    results = await gemini_turns(monkeypatch, service, 3)
+    assert [result.state for result in results] == ["failure" if failing else "success", "success", "success"]
+    if failing:
+        assert results[0].error is not None
+        assert results[0].error.code == "provider_failed"
+    assert len(listings) == failing + 1
+    assert len(requests) == (2 if failing else 3)
 
 
 @pytest.mark.parametrize("history", [False, True])

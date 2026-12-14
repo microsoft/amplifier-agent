@@ -45,7 +45,12 @@ from amplifier_agent_engine._engine.images import (
 from amplifier_agent_engine._engine.native_exit import wait_for_native_threads
 from amplifier_agent_engine._engine.ports import Observer
 from amplifier_agent_engine._engine.prompt import system_instructions, system_message
-from amplifier_agent_engine._engine.provider_policy import input_budget, response_selection, response_usage
+from amplifier_agent_engine._engine.provider_policy import (
+    input_budget,
+    request_failed,
+    response_selection,
+    response_usage,
+)
 from amplifier_agent_engine._engine.skill_hooks import HookScope, SkillHooks
 from amplifier_agent_engine._records import AgentError, ContentPart, TextPart, ToolResolution, TurnInput, UsageEntry
 
@@ -463,21 +468,14 @@ class ProviderAdapter:
             if self.runtime.response_streamed and transient(exc):
                 observer.fail(failed_after_output(self.name, observer.model, str(exc)))
                 raise PolicyStop() from exc
-            details = {"provider": self.name, "model": observer.model}
+            details = {}
             if rejects_request(exc) and request_holds_image(request):
                 if refuses_images(str(exc)):
                     observer.fail(provider_refusal(self.name, observer.model, str(exc)))
                     raise PolicyStop() from exc
                 # Any other refusal, such as an image over the provider's size limit, is named in its message.
                 details["provider_message"] = str(exc)
-            error = AgentError(
-                "provider_failed",
-                "provider",
-                "The provider request failed.",
-                "Check provider credentials, availability, and request compatibility before starting another turn.",
-                retryable=bool(getattr(exc, "retryable", False)),
-                details=details,
-            )
+            error = request_failed(self.name, observer.model, exc, **details)
             observer.fail(error)
             raise PolicyStop() from exc
         finally:
@@ -1029,6 +1027,10 @@ class AmplifierRuntime:
                         "An automatic skill cannot refine the active primary model.",
                         "Remove auto-load and use context: fork to execute the skill on another model.",
                     )
+            # The context sizes every request from the window the provider reports.
+            load_model_list = getattr(self.provider, "load_model_list", None)
+            if callable(load_model_list):
+                await load_model_list()
             await self.core.execute(entry)
             if self.context.entry_token is not None:
                 raise RuntimeError("The execution did not consume its structured entry")

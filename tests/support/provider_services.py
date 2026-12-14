@@ -16,6 +16,19 @@ import yarl
 
 MODELS = {"anthropic": "claude-sonnet-5", "openai": "gpt-5", "gemini": "gemini-2.5-flash"}
 KEY_ENV = {"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY", "gemini": "GOOGLE_API_KEY"}
+# The models the Gemini fixture lists, as the Developer API reports them. The Gemini provider module reads its
+# model limits from this list before it generates or counts.
+GEMINI_LISTED = (
+    "gemini-2.5-flash",
+    "gemini-2.5-pro",
+    "gemini-3.5-flash",
+    "gemini-3.7-flash",
+    "gemini-3.8-flash",
+    "gemini-4-argon",
+    "gemini-4-carbon",
+    "gemini-4-hydrogen",
+    "gemini-4-neon",
+)
 URL_ENV = {
     "anthropic": "ANTHROPIC_BASE_URL",
     "openai": "OPENAI_BASE_URL",
@@ -111,10 +124,15 @@ def provider_service(
     frame_transform=None,
     drop=None,
     failing=None,
+    listings=None,
+    list_failure=None,
+    list_failing=None,
 ):
     """``drop`` closes the connection mid-response: ``"before_output"``, ``"after_reasoning"``,
     or ``"after_output"``. ``failing`` limits ``failure``, ``partial_failure`` and ``drop`` to
-    that many first requests."""
+    that many first requests. Gemini's model list requests are appended to ``listings``;
+    ``list_failure`` is the status the list answers, for its ``list_failing`` first requests
+    when that is set."""
 
     async def complete(request):
         body = await request.json()
@@ -193,6 +211,17 @@ def provider_service(
         "gemini": ["/v1beta/models/{model:path}", "/v1/models/{model:path}"],
     }[provider]
     routes = [Route(path, complete, methods=["POST"]) for path in paths]
+    if provider == "gemini":
+        seen = [] if listings is None else listings
+
+        async def listing(request):
+            seen.append(request.url.path)
+            if list_failure is not None and (list_failing is None or len(seen) <= list_failing):
+                error = {"code": list_failure, "message": "The fixture rejected this request.", "status": "UNAVAILABLE"}
+                return JSONResponse({"error": error}, status_code=list_failure)
+            return JSONResponse({"models": [_gemini_model(model) for model in GEMINI_LISTED]})
+
+        routes = [Route(path, listing, methods=["GET"]) for path in ("/v1beta/models", "/v1/models")] + routes
     if provider == "openai":
 
         async def count(request):
@@ -200,6 +229,17 @@ def provider_service(
 
         routes.append(Route("/v1/responses/input_tokens", count, methods=["POST"]))
     return Starlette(routes=routes)
+
+
+def _gemini_model(model):
+    return {
+        "name": f"models/{model}",
+        "displayName": model,
+        "inputTokenLimit": 1_048_576,
+        "outputTokenLimit": 65_536,
+        "supportedGenerationMethods": ["generateContent", "countTokens", "createCachedContent", "batchGenerateContent"],
+        "thinking": True,
+    }
 
 
 def _anthropic(model, tool, reasoning, usage, arguments=None, late_signature=False):

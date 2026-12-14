@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+## 0.31.3 (2026-12-14)
+
+### Changed
+
+- `gemini` reads each model's limits from the endpoint's model list, after the Gemini provider module moved to API
+  discovery. A `GOOGLE_GEMINI_BASE_URL` endpoint that does not serve the list fails every turn with `provider_failed`.
+  See [endpoints](docs/providers.md#endpoints-and-accounts).
+
+### Added
+
+- Support for `gpt-6.3-astra` with the `openai` and `openai-chatgpt` providers, and with `azure-openai` for a deployment
+  named `gpt-6.3-astra`.
+
+### Fixed
+
+- `openai-chatgpt` no longer lists reasoning effort `none` for models that do not take it, and naming it fails
+  `selector_rejected` before the turn starts instead of failing in the provider.
+- Tool calls on MCP servers work again with the current MCP module. Every call failed `tool_callback_failed`.
+- The first request of a `gemini` session is sized to the model's context window again. With the current Gemini
+  provider module it was compacted to a 200,000-token default.
+- `gemini` retries a rate limit or a server error before any output streams, as the other providers do. See
+  [errors](docs/concepts/errors.md).
+
 ## 0.31.2 (2026-12-08)
 
 ### Fixed

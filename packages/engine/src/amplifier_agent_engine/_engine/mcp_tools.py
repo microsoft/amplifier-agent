@@ -131,7 +131,7 @@ class MCPConnection:
         await asyncio.shield(self.task)
 
     async def call(self, name: str, arguments: dict[str, Any]) -> str | list[ContentPart]:
-        from amplifier_module_tool_mcp.sdk_compat import MCPProtocolError, sdk_field
+        from mcp.shared.exceptions import MCPError
 
         if self.client is None or not self.client.is_connected or self.shutdown.is_set():
             raise AgentError(
@@ -142,7 +142,7 @@ class MCPConnection:
             )
         try:
             result = await self.client.call_tool(name, arguments=arguments, reconnect=False)
-        except MCPProtocolError as error:
+        except MCPError as error:
             if error.code not in (-32700, -32600, -32601, -32602, -32603):
                 raise ToolOutcomeUnknown(
                     "The MCP call ended without a tool result. Inspect the effect before retrying."
@@ -155,14 +155,14 @@ class MCPConnection:
                 "The MCP connection ended without an authoritative result. Inspect the effect."
             ) from error
         try:
-            failed = sdk_field(result, "is_error", "isError")
+            failed = result.is_error
             if not isinstance(failed, bool):
                 raise ValueError("Invalid MCP error flag")
             content = result.content
             if not isinstance(content, list):
                 raise ValueError("Invalid MCP content")
             blocks = [block.model_dump(mode="json", by_alias=True, exclude_none=True) for block in content]
-            structured = sdk_field(result, "structured_content", "structuredContent", default=None)
+            structured = result.structured_content
             payload = {"content": blocks}
             if structured is not None:
                 payload["structured_content"] = structured

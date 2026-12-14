@@ -17,7 +17,7 @@ from amplifier_agent_engine._records import (
     ToolOutcomeUnknown,
     _ToolNotExecutedError,
 )
-from amplifier_module_tool_mcp.sdk_compat import MCPProtocolError
+from mcp.shared.exceptions import MCPError
 from mcp.types import CallToolResult, TextContent
 import pytest
 
@@ -368,9 +368,7 @@ async def test_unscoped_unavailable_connection_never_reconnects(clients, tmp_pat
 async def test_protocol_rejection_and_unknown_are_not_conflated(clients, tmp_path, code):
     runtime = await runtime_at(tmp_path)
     try:
-        clients[0].error = MCPProtocolError(
-            "fixture rejection", code=code, message="fixture", data=None, explanation="fixture"
-        )
+        clients[0].error = MCPError(code, "fixture")
         expected = ToolOutcomeUnknown if code == -32000 else ToolFailed
         with pytest.raises(expected) as raised:
             await runtime.registry.tools["mcp_fixture_record"].handler({}, ToolContext("one"))
