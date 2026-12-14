@@ -124,10 +124,15 @@ def provider_service(
     frame_transform=None,
     drop=None,
     failing=None,
+    listings=None,
+    list_failure=None,
+    list_failing=None,
 ):
     """``drop`` closes the connection mid-response: ``"before_output"``, ``"after_reasoning"``,
     or ``"after_output"``. ``failing`` limits ``failure``, ``partial_failure`` and ``drop`` to
-    that many first requests."""
+    that many first requests. Gemini's model list requests are appended to ``listings``;
+    ``list_failure`` is the status the list answers, for its ``list_failing`` first requests
+    when that is set."""
 
     async def complete(request):
         body = await request.json()
@@ -207,8 +212,13 @@ def provider_service(
     }[provider]
     routes = [Route(path, complete, methods=["POST"]) for path in paths]
     if provider == "gemini":
+        seen = [] if listings is None else listings
 
         async def listing(request):
+            seen.append(request.url.path)
+            if list_failure is not None and (list_failing is None or len(seen) <= list_failing):
+                error = {"code": list_failure, "message": "The fixture rejected this request.", "status": "UNAVAILABLE"}
+                return JSONResponse({"error": error}, status_code=list_failure)
             return JSONResponse({"models": [_gemini_model(model) for model in GEMINI_LISTED]})
 
         routes = [Route(path, listing, methods=["GET"]) for path in ("/v1beta/models", "/v1/models")] + routes

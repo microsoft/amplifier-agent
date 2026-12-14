@@ -80,7 +80,8 @@ without a request.
 - **Gemini:** `GOOGLE_GEMINI_BASE_URL` selects the generateContent endpoint.
   `GOOGLE_API_KEY` takes precedence over `GEMINI_API_KEY` when both are set.
   The endpoint must also serve the model list (`GET /v1beta/models`), which the provider
-  reads each model's limits from; without it, every turn fails `provider_failed`.
+  reads each model's limits from; without it, every turn fails `provider_failed`. After a
+  turn whose list request fails, the next turn requests the list again.
 
 Endpoint and authentication settings configure the connection.
 `extra_request_params` contains provider request fields, not connection credentials.

@@ -57,6 +57,25 @@ def rejected(model: Any, ceiling: str | None = None) -> AgentError:
     )
 
 
+def request_failed(
+    provider: str,
+    model: str,
+    error: Exception,
+    message: str = "The provider request failed.",
+    remedy: str = "Check provider credentials, availability, and request compatibility before starting another turn.",
+    **details: Any,
+) -> AgentError:
+    """The ``provider_failed`` record for an exception a provider request raised."""
+    return AgentError(
+        "provider_failed",
+        "provider",
+        message,
+        remedy,
+        retryable=bool(getattr(error, "retryable", False)),
+        details={"provider": provider, "model": model, **details},
+    )
+
+
 def named(model: Any, current: str) -> str:
     """A model the caller names replaces the current one, at any price."""
     if model is None:

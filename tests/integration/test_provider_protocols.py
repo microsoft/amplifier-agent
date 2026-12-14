@@ -542,6 +542,50 @@ async def test_gemini_first_request_fits_the_listed_model_window(monkeypatch):
     assert len(requests[0]["contents"]) == len(history) + 1
 
 
+# Requests one Gemini model list attempt makes: the module retries a server error five times and a refusal never.
+LIST_ATTEMPTS = {404: 1, 500: 6}
+
+
+async def gemini_turns(monkeypatch, service, count):
+    async with socket_server(service) as url:
+        monkeypatch.setenv("GOOGLE_API_KEY", "fixture-api-key")
+        monkeypatch.setenv("GOOGLE_GEMINI_BASE_URL", url)
+        async with (
+            await create_agent(AgentOptions(provider="gemini", model=MODELS["gemini"])) as agent,
+            await agent.create_session(SessionOptions(persistence="ephemeral")) as session,
+        ):
+            return [await session.run(TurnInput([TextPart(f"Turn {index}")])) for index in range(count)]
+
+
+@pytest.mark.parametrize("status", LIST_ATTEMPTS)
+async def test_gemini_model_list_failure_fails_each_turn_as_a_provider_failure(monkeypatch, status):
+    requests, listings = [], []
+    service = provider_service("gemini", requests, listings=listings, list_failure=status)
+    results = await gemini_turns(monkeypatch, service, 2)
+    for result in results:
+        assert result.state == "failure"
+        assert result.error is not None
+        assert (result.error.code, result.error.category) == ("provider_failed", "provider")
+        assert "model list" in result.error.message
+        assert "model list" in result.error.remedy
+    assert requests == []
+    # Each turn tries the list again, once.
+    assert len(listings) == 2 * LIST_ATTEMPTS[status]
+
+
+@pytest.mark.parametrize("failing", [0, LIST_ATTEMPTS[500]])
+async def test_gemini_model_list_is_fetched_once_and_retried_after_a_failed_turn(monkeypatch, failing):
+    requests, listings = [], []
+    service = provider_service("gemini", requests, listings=listings, list_failure=500, list_failing=failing)
+    results = await gemini_turns(monkeypatch, service, 3)
+    assert [result.state for result in results] == ["failure" if failing else "success", "success", "success"]
+    if failing:
+        assert results[0].error is not None
+        assert results[0].error.code == "provider_failed"
+    assert len(listings) == failing + 1
+    assert len(requests) == (2 if failing else 3)
+
+
 @pytest.mark.parametrize("history", [False, True])
 async def test_gemini_images_on_a_model_without_image_input_fail_at_the_method(monkeypatch, history):
     requests = []
