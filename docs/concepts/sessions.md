@@ -54,8 +54,8 @@ Switching provider drops reasoning data only the previous provider can read; see
 
 Supply a `session_id` or let one be generated as a lowercase UUIDv4.
 
-A supplied id must match `[a-z0-9][a-z0-9-]{7,63}`, checked at creation. A bad one fails
-`session_id_invalid`.
+A supplied id must match `[a-z0-9][a-z0-9-]{7,63}`, checked when creating, resuming, or
+deleting a session. A bad one fails `session_id_invalid`.
 
 After creation the id is opaque. Do not parse it or read structure into it.
 

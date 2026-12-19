@@ -7,6 +7,7 @@ from functools import partial
 from importlib.metadata import version
 import logging
 from pathlib import Path
+import re
 from typing import Any, Literal, cast
 import uuid
 
@@ -81,6 +82,7 @@ STDIO_LIMIT = 50 * 1024 * 1024
 
 # Methods whose response may be followed by the full model list, and which name their session.
 _OFFERING = ("session/load", "session/resume", "session/set_config_option")
+_SESSION_ID = re.compile(r"\A[a-z0-9][a-z0-9-]{7,63}\Z", re.ASCII)
 
 McpServers = list[HttpMcpServer | SseMcpServer | AcpMcpServer | McpServerStdio]
 
@@ -131,6 +133,19 @@ def _directory(cwd: str) -> Path:
             "Send the absolute path of the project directory.",
         )
     return path
+
+
+def _session_id(value: str) -> str:
+    if not isinstance(value, str) or _SESSION_ID.fullmatch(value) is None:
+        raise request_error(
+            AgentError(
+                "session_id_invalid",
+                "session",
+                "The supplied session_id is invalid.",
+                "Use 8 to 64 lowercase letters, digits, or hyphens, starting with a letter or digit.",
+            )
+        )
+    return value
 
 
 def _timestamp(moment: datetime) -> str:
@@ -306,6 +321,7 @@ class AcpAgent:
         additional_directories: list[str] | None = None,
         **kwargs: Any,
     ) -> LoadSessionResponse:
+        session_id = _session_id(session_id)
         held = await self._acquire(session_id, cwd, additional_directories, mcp_servers)
         for record in held.session.history:
             for update in replay(held.view, record, session_id):
@@ -321,6 +337,7 @@ class AcpAgent:
         mcp_servers: McpServers | None = None,
         **kwargs: Any,
     ) -> ResumeSessionResponse:
+        session_id = _session_id(session_id)
         held = await self._acquire(session_id, cwd, additional_directories, mcp_servers)
         self._offer_models(session_id, held)
         return ResumeSessionResponse(config_options=held.config_options(self._models_now()))
@@ -335,6 +352,7 @@ class AcpAgent:
         return CloseSessionResponse()
 
     async def delete_session(self, session_id: str, **kwargs: Any) -> DeleteSessionResponse:
+        session_id = _session_id(session_id)
         held = self._sessions.pop(session_id, None)
         try:
             if held is not None:

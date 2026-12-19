@@ -193,3 +193,101 @@ def test_turn_codec_preserves_image_parts():
     assert restored.turn.input.content[1].type == "image"
     assert restored.turn.input.history is not None
     assert type(restored.turn.input.history[0].content[0]) is ImagePart
+
+
+@pytest.mark.parametrize(
+    "bad_id",
+    [
+        "",
+        ".",
+        "..",
+        "short",
+        "UPPERCASE",
+        "-badstart",
+        "a" * 65,
+        "../other-session",
+        "../../sibling/sessions/victim-session",
+        "..\\..\\sibling\\sessions\\victim-session",
+        "/tmp/victim-session",
+        "C:\\victim-session",
+        "c:victim-session",
+        "valid-id/nested",
+        "valid-id\\nested",
+        "valid-id\x00extra",
+        "valid-id\n",
+        "under_score",
+    ],
+)
+def test_session_store_rejects_invalid_and_traversal_ids(tmp_path, bad_id):
+    sibling = SessionStore(tmp_path / "sibling")
+    create(sibling, "victim-session")
+    victim_dir = sibling.session_dir("victim-session")
+    transcript_before = (victim_dir / "transcript.jsonl").read_bytes()
+    metadata_before = (victim_dir / "metadata.json").read_bytes()
+
+    store = SessionStore(tmp_path / "current")
+    for operation in (
+        store.session_dir,
+        store._lock_path,
+        store.exists,
+        store.resume,
+        store.delete,
+        store.create_lease,
+    ):
+        with pytest.raises(AgentError) as error:
+            operation(bad_id)
+        assert error.value.code == "session_id_invalid"
+        assert error.value.remedy
+        assert str(tmp_path) not in error.value.message
+        assert str(tmp_path) not in error.value.remedy
+
+    assert victim_dir.is_dir()
+    assert (victim_dir / "transcript.jsonl").read_bytes() == transcript_before
+    assert (victim_dir / "metadata.json").read_bytes() == metadata_before
+    assert not (tmp_path / "current" / "locks").exists()
+
+
+def test_session_store_blocks_symlink_escape_for_sessions_and_locks(tmp_path):
+    sibling = SessionStore(tmp_path / "sibling")
+    create(sibling, "victim-session")
+    victim_dir = sibling.session_dir("victim-session")
+    transcript_before = (victim_dir / "transcript.jsonl").read_bytes()
+
+    store = SessionStore(tmp_path / "current")
+    store.sessions_dir.mkdir(parents=True)
+    try:
+        (store.sessions_dir / "escape-session").symlink_to(victim_dir, target_is_directory=True)
+        loop_link = store.sessions_dir / "loop-session"
+        loop_link.symlink_to(loop_link)
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"Symlinks are unavailable in this environment: {exc}")
+
+    assert store.list_ids() == []
+    for session_id in ("escape-session", "loop-session"):
+        for operation in (store.session_dir, store.exists, store.resume, store.delete):
+            with pytest.raises(AgentError) as error:
+                operation(session_id)
+            assert error.value.code == "internal_failed"
+            assert str(victim_dir) not in error.value.message
+            assert str(victim_dir) not in error.value.remedy
+
+    assert victim_dir.is_dir()
+    assert (victim_dir / "transcript.jsonl").read_bytes() == transcript_before
+
+    create(store, "locked-session")
+    assert store.list_ids() == ["locked-session"]
+    outside_lock = tmp_path / "outside-lock"
+    outside_lock.write_text("keep")
+    lock_entry = tmp_path / "current" / "locks" / "locked-session"
+    lock_entry.unlink()
+    try:
+        lock_entry.symlink_to(outside_lock)
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"Symlinks are unavailable in this environment: {exc}")
+
+    for operation in (store.resume, store.delete):
+        with pytest.raises(AgentError) as error:
+            operation("locked-session")
+        assert error.value.code == "internal_failed"
+    assert outside_lock.read_text() == "keep"
+    assert store.session_dir("locked-session").is_dir()

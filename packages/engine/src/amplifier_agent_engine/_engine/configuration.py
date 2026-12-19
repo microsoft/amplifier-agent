@@ -19,6 +19,7 @@ from jsonschema.validators import validator_for
 from amplifier_agent_engine._engine import reasoning
 from amplifier_agent_engine._engine.provider_policy import PROVIDERS, settings
 from amplifier_agent_engine._engine.provider_policy import select as select
+from amplifier_agent_engine._engine.session_id import validate_session_id
 from amplifier_agent_engine._records import (
     BUILTIN_TOOLS,
     AgentError,
@@ -631,15 +632,8 @@ def capture_destinations(value: Any) -> dict[str, dict[str, Any]]:
 def session_options(options: SessionOptions | None) -> SessionOptions:
     value = copy.deepcopy(options) if options is not None else SessionOptions()
     record(value, SessionOptions, "options")
-    if value.session_id is not None and (
-        not isinstance(value.session_id, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{7,63}", value.session_id)
-    ):
-        raise AgentError(
-            "session_id_invalid",
-            "session",
-            "The supplied session_id is invalid.",
-            "Use 8 to 64 lowercase letters, digits, or hyphens, starting with a letter or digit.",
-        )
+    if value.session_id is not None:
+        validate_session_id(value.session_id)
     if value.persistence not in ("durable", "ephemeral"):
         raise invalid("persistence", "unknown persistence value.", "Use 'durable' or 'ephemeral'.")
     reasoning.parse(value.reasoning_effort, "reasoning_effort")

@@ -26,6 +26,7 @@ from amplifier_agent_engine._engine.images import (
 from amplifier_agent_engine._engine.journal import EventJournal
 from amplifier_agent_engine._engine.ports import Runtime
 from amplifier_agent_engine._engine.provider_policy import PROVIDERS, named
+from amplifier_agent_engine._engine.session_id import validate_session_id
 from amplifier_agent_engine._engine.storage import (
     CommittedTurn,
     SessionLease,
@@ -252,6 +253,7 @@ class EngineAgent:
 
     async def resume_session(self, session_id: str) -> EngineSession:
         self._check()
+        session_id = validate_session_id(session_id)
         async with self._lock:
             self._check()
             lease, saved = self._store.resume(session_id)
@@ -336,6 +338,7 @@ class EngineAgent:
 
     async def delete_session(self, session_id: str) -> None:
         self._check()
+        session_id = validate_session_id(session_id)
         self._store.delete(session_id)
 
     async def close(self) -> None:
@@ -596,14 +599,16 @@ class EngineSession:
             async with self._admission:
                 await self.runtime.close()
         finally:
-            session_id = self.session_id
-            if self.persistence == "ephemeral" and not self._accepted and not self.agent._store.exists(session_id):
-                # Its capture observed no turn, so a session opened only to be read leaves no folder.
-                shutil.rmtree(self.agent._store.session_dir(session_id), ignore_errors=True)
-            if self._lease is not None:
-                self._lease.close()
-                self._lease = None
-            self.agent._sessions.pop(self.session_id, None)
+            try:
+                session_id = self.session_id
+                if self.persistence == "ephemeral" and not self._accepted and not self.agent._store.exists(session_id):
+                    # Its capture observed no turn, so a session opened only to be read leaves no folder.
+                    shutil.rmtree(self.agent._store.session_dir(session_id), ignore_errors=True)
+            finally:
+                if self._lease is not None:
+                    self._lease.close()
+                    self._lease = None
+                self.agent._sessions.pop(self.session_id, None)
 
 
 class EngineTurn:
