@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fixed
+
+- Session storage, `resume_session`, `delete_session`, and ACP `session/load`, `session/resume`, and `session/delete`
+  now validate caller-supplied `session_id` values against `[a-z0-9][a-z0-9-]{7,63}` (failing `session_id_invalid` /
+  ACP `-32602`) and enforce resolved-path containment and symlink rejection on session and lock directories, preventing
+  path traversal across project stores.
+
 ## 0.31.3 (2026-12-14)
 
 ### Changed

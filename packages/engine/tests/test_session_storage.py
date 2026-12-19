@@ -255,25 +255,35 @@ def test_session_store_blocks_symlink_escape_for_sessions_and_locks(tmp_path):
 
     store = SessionStore(tmp_path / "current")
     store.sessions_dir.mkdir(parents=True)
-    (store.sessions_dir / "escape-session").symlink_to(victim_dir, target_is_directory=True)
+    try:
+        (store.sessions_dir / "escape-session").symlink_to(victim_dir, target_is_directory=True)
+        loop_link = store.sessions_dir / "loop-session"
+        loop_link.symlink_to(loop_link)
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"Symlinks are unavailable in this environment: {exc}")
 
     assert store.list_ids() == []
-    for operation in (store.session_dir, store.exists, store.resume, store.delete):
-        with pytest.raises(AgentError) as error:
-            operation("escape-session")
-        assert error.value.code == "internal_failed"
-        assert str(victim_dir) not in error.value.message
-        assert str(victim_dir) not in error.value.remedy
+    for session_id in ("escape-session", "loop-session"):
+        for operation in (store.session_dir, store.exists, store.resume, store.delete):
+            with pytest.raises(AgentError) as error:
+                operation(session_id)
+            assert error.value.code == "internal_failed"
+            assert str(victim_dir) not in error.value.message
+            assert str(victim_dir) not in error.value.remedy
 
     assert victim_dir.is_dir()
     assert (victim_dir / "transcript.jsonl").read_bytes() == transcript_before
 
     create(store, "locked-session")
+    assert store.list_ids() == ["locked-session"]
     outside_lock = tmp_path / "outside-lock"
     outside_lock.write_text("keep")
     lock_entry = tmp_path / "current" / "locks" / "locked-session"
     lock_entry.unlink()
-    lock_entry.symlink_to(outside_lock)
+    try:
+        lock_entry.symlink_to(outside_lock)
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"Symlinks are unavailable in this environment: {exc}")
 
     for operation in (store.resume, store.delete):
         with pytest.raises(AgentError) as error:

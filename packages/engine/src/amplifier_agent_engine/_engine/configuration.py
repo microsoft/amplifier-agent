@@ -19,7 +19,7 @@ from jsonschema.validators import validator_for
 from amplifier_agent_engine._engine import reasoning
 from amplifier_agent_engine._engine.provider_policy import PROVIDERS, settings
 from amplifier_agent_engine._engine.provider_policy import select as select
-from amplifier_agent_engine._engine.storage import validate_session_id
+from amplifier_agent_engine._engine.session_id import validate_session_id
 from amplifier_agent_engine._records import (
     BUILTIN_TOOLS,
     AgentError,

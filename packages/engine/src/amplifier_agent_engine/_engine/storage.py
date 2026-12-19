@@ -10,7 +10,6 @@ import json
 import logging
 import os
 from pathlib import Path
-import re
 import shutil
 from typing import Any
 
@@ -18,6 +17,7 @@ from amplifier_foundation.io.files import write_with_backup
 from amplifier_foundation.serialization import sanitize_message
 from amplifier_foundation.session import SessionHistoryError, SessionHistoryStore
 
+from amplifier_agent_engine._engine.session_id import SESSION_ID_PATTERN, validate_session_id
 from amplifier_agent_engine._records import (
     AgentError,
     ConversationMessage,
@@ -38,7 +38,6 @@ from amplifier_agent_engine._records import (
 logger = logging.getLogger(__name__)
 
 TURNS_FILENAME = "turns.jsonl"
-SESSION_ID_PATTERN = re.compile(r"\A[a-z0-9][a-z0-9-]{7,63}\Z", re.ASCII)
 
 _RECORDS = {
     cls.__name__: cls
@@ -88,12 +87,6 @@ def session_error(code: str) -> AgentError:
     return AgentError(code, "session", message, remedy)
 
 
-def validate_session_id(session_id: Any) -> str:
-    if not isinstance(session_id, str) or SESSION_ID_PATTERN.fullmatch(session_id) is None:
-        raise session_error("session_id_invalid")
-    return session_id
-
-
 def _contained_child(base: Path, name: str) -> Path:
     if (
         not isinstance(name, str)
@@ -106,11 +99,14 @@ def _contained_child(base: Path, name: str) -> Path:
         or Path(name).parts != (name,)
     ):
         raise session_error("session_id_invalid")
-    root = base.resolve(strict=False)
-    candidate = root / name
-    if candidate.is_symlink():
-        raise storage_error()
-    resolved = candidate.resolve(strict=False)
+    try:
+        root = base.resolve(strict=False)
+        candidate = root / name
+        if candidate.is_symlink():
+            raise storage_error()
+        resolved = candidate.resolve(strict=False)
+    except (OSError, RuntimeError) as exc:
+        raise storage_error() from exc
     if not resolved.is_relative_to(root) or resolved.parent != root:
         raise storage_error()
     return resolved
@@ -453,17 +449,23 @@ class SessionStore:
             return []
         try:
             root = self.sessions_dir.resolve(strict=False)
-            return sorted(
-                path.name
-                for path in self.sessions_dir.iterdir()
-                if not path.is_symlink()
-                and path.is_dir()
-                and SESSION_ID_PATTERN.fullmatch(path.name) is not None
-                and path.resolve(strict=False).parent == root
-                and self._has_transcript(path)
-            )
-        except OSError as exc:
+            entries = list(self.sessions_dir.iterdir())
+        except (OSError, RuntimeError) as exc:
             raise storage_error() from exc
+        ids: list[str] = []
+        for path in entries:
+            try:
+                if (
+                    not path.is_symlink()
+                    and path.is_dir()
+                    and SESSION_ID_PATTERN.fullmatch(path.name) is not None
+                    and path.resolve(strict=False).parent == root
+                    and self._has_transcript(path)
+                ):
+                    ids.append(path.name)
+            except (OSError, RuntimeError):
+                continue
+        return sorted(ids)
 
     def delete(self, session_id: str) -> None:
         if not self.exists(session_id):
