@@ -1,8 +1,9 @@
 from datetime import datetime
 from typing import Any
 
-from acp import PROTOCOL_VERSION
+from acp import PROTOCOL_VERSION, RequestError
 from acp.schema import TextContentBlock
+import pytest
 
 from tests.support.engine import provision
 
@@ -77,3 +78,84 @@ async def test_list_answers_the_sessions_of_one_directory_newest_first(connect, 
         and message["params"]["update"]["sessionUpdate"] == "session_info_update"
     )
     assert info["title"] == "Write the notes."
+
+
+async def test_acp_rejects_traversal_and_invalid_session_ids_without_touching_sibling_projects(
+    connect, monkeypatch, tmp_path
+):
+    sibling, current = tmp_path / "sibling", tmp_path / "current"
+    sibling.mkdir()
+    current.mkdir()
+    monkeypatch.chdir(current)
+    provision(monkeypatch, [{"text": "Sibling secret"}, {"text": "Resumed"}])
+
+    async with connect() as (connection, _):
+        await connection.initialize(protocol_version=PROTOCOL_VERSION)
+        victim_id = (await connection.new_session(cwd=str(sibling))).session_id
+        await connection.prompt(
+            session_id=victim_id,
+            prompt=[TextContentBlock(type="text", text="Sibling private prompt")],
+        )
+        await connection.close_session(session_id=victim_id)
+        # Ensure current's sessions directory exists so relative traversal would resolve on POSIX.
+        current_id = (await connection.new_session(cwd=str(current))).session_id
+        await connection.close_session(session_id=current_id)
+
+        projects_root = tmp_path / "home" / ".amplifier-agent" / "projects"
+        (sibling_project,) = [
+            path for path in projects_root.iterdir() if path.is_dir() and (path / "sessions" / victim_id).is_dir()
+        ]
+        victim_dir = sibling_project / "sessions" / victim_id
+        transcript_before = (victim_dir / "transcript.jsonl").read_bytes()
+        metadata_before = (victim_dir / "metadata.json").read_bytes()
+
+        bad_ids = [
+            f"../../{sibling_project.name}/sessions/{victim_id}",
+            f"..\\..\\{sibling_project.name}\\sessions\\{victim_id}",
+            str(victim_dir),
+            "..",
+            ".",
+            "",
+            "short",
+            "UPPERCASE",
+            "valid-id/nested",
+            "valid-id\\nested",
+            "valid-id\x00",
+        ]
+        for bad_id in bad_ids:
+            for call in (
+                lambda sid=bad_id: connection.load_session(cwd=str(current), session_id=sid),
+                lambda sid=bad_id: connection.resume_session(cwd=str(current), session_id=sid),
+                lambda sid=bad_id: connection.delete_session(session_id=sid),
+            ):
+                with pytest.raises(RequestError) as error:
+                    await call()
+                assert error.value.code == -32602
+                assert isinstance(error.value.data, dict)
+                assert error.value.data["code"] == "session_id_invalid"
+                assert str(sibling_project) not in str(error.value)
+
+        # Unknown valid session IDs still fail not_found (-32002).
+        for call in (
+            lambda: connection.load_session(cwd=str(current), session_id="unknown-session-01"),
+            lambda: connection.resume_session(cwd=str(current), session_id="unknown-session-01"),
+            lambda: connection.delete_session(session_id="unknown-session-01"),
+        ):
+            with pytest.raises(RequestError) as error:
+                await call()
+            assert error.value.code == -32002
+            assert isinstance(error.value.data, dict)
+            assert error.value.data["code"] == "not_found"
+
+        # Sibling project session remains intact and resumable from its own project.
+        assert victim_dir.is_dir()
+        assert (victim_dir / "transcript.jsonl").read_bytes() == transcript_before
+        assert (victim_dir / "metadata.json").read_bytes() == metadata_before
+        await connection.resume_session(cwd=str(sibling), session_id=victim_id)
+        reply = await connection.prompt(
+            session_id=victim_id,
+            prompt=[TextContentBlock(type="text", text="Continue")],
+        )
+        assert reply.stop_reason == "end_turn"
+        await connection.delete_session(session_id=victim_id)
+        assert not victim_dir.exists()

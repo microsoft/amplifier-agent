@@ -170,13 +170,98 @@ async def test_resume_keeps_the_saved_selection_over_the_resuming_agent(provider
         assert resumed.history == []
 
 
-@pytest.mark.parametrize("session_id", ["short", "UPPERCASE", "-badstart", "a" * 65])
+@pytest.mark.parametrize(
+    "session_id",
+    [
+        "",
+        ".",
+        "..",
+        "short",
+        "UPPERCASE",
+        "-badstart",
+        "a" * 65,
+        "../other-session",
+        "../../sibling/sessions/victim-session",
+        "..\\..\\sibling\\sessions\\victim-session",
+        "/tmp/victim-session",
+        "C:\\victim-session",
+        "valid-id/nested",
+        "valid-id\\nested",
+        "valid-id\x00",
+    ],
+)
 async def test_invalid_session_identity(provider, tmp_path, session_id):
     async with await create_agent(options(tmp_path)) as agent:
-        with pytest.raises(AgentError) as error:
-            await agent.create_session(SessionOptions(session_id=session_id))
-        named(error, "session_id_invalid")
+        for operation in (
+            lambda: agent.create_session(SessionOptions(session_id=session_id)),
+            lambda: agent.resume_session(session_id),
+            lambda: agent.delete_session(session_id),
+        ):
+            with pytest.raises(AgentError) as error:
+                await operation()
+            named(error, "session_id_invalid")
         assert await agent.list_sessions() == []
+
+
+async def test_traversal_session_ids_cannot_read_or_delete_sibling_project_sessions(provider, tmp_path):
+    projects = tmp_path / "projects"
+    sibling_store = projects / "other-project"
+    current_store = projects / "current-project"
+    victim_id = "victim-session-01"
+    async with await create_agent(options(sibling_store)) as sibling_agent:
+        victim = await sibling_agent.create_session(SessionOptions(session_id=victim_id))
+        await victim.run(TurnInput([TextPart("Sibling secret message")]))
+        expected_history = victim.history
+        await victim.close()
+
+    victim_dir = sibling_store / "sessions" / victim_id
+    transcript_before = (victim_dir / "transcript.jsonl").read_bytes()
+    metadata_before = (victim_dir / "metadata.json").read_bytes()
+
+    traversal_ids = [
+        f"../../other-project/sessions/{victim_id}",
+        f"..\\..\\other-project\\sessions\\{victim_id}",
+        str(victim_dir),
+        "..",
+        ".",
+        "",
+    ]
+    async with await create_agent(options(current_store)) as current_agent:
+        # Ensure current_store/sessions exists so relative traversal would resolve on POSIX.
+        existing = await current_agent.create_session(SessionOptions(session_id="current-session-01"))
+        await existing.close()
+        for bad_id in traversal_ids:
+            for operation in (current_agent.resume_session, current_agent.delete_session):
+                with pytest.raises(AgentError) as error:
+                    await operation(bad_id)
+                named(error, "session_id_invalid")
+                assert str(sibling_store) not in error.value.message
+                assert str(sibling_store) not in error.value.remedy
+
+        # Valid boundary-length ids still work and unknown valid ids still fail not_found.
+        for valid_id in ("a1234567", "a" * 64):
+            created = await current_agent.create_session(SessionOptions(session_id=valid_id))
+            await created.close()
+            resumed = await current_agent.resume_session(valid_id)
+            await resumed.close()
+            await current_agent.delete_session(valid_id)
+        for operation in (current_agent.resume_session, current_agent.delete_session):
+            with pytest.raises(AgentError) as error:
+                await operation("unknown-session-01")
+            named(error, "not_found")
+
+    assert victim_dir.is_dir()
+    assert (victim_dir / "transcript.jsonl").read_bytes() == transcript_before
+    assert (victim_dir / "metadata.json").read_bytes() == metadata_before
+    assert sorted(path.name for path in (current_store / "locks").iterdir()) == [
+        "a1234567",
+        "a" * 64,
+        "current-session-01",
+    ]
+    async with await create_agent(options(sibling_store)) as sibling_agent:
+        resumed_victim = await sibling_agent.resume_session(victim_id)
+        assert resumed_victim.history == expected_history
+        await resumed_victim.close()
 
 
 async def test_sessions_directory_is_snapshotted_and_isolated(provider, monkeypatch, tmp_path):

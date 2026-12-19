@@ -10,6 +10,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 import shutil
 from typing import Any
 
@@ -37,6 +38,7 @@ from amplifier_agent_engine._records import (
 logger = logging.getLogger(__name__)
 
 TURNS_FILENAME = "turns.jsonl"
+SESSION_ID_PATTERN = re.compile(r"\A[a-z0-9][a-z0-9-]{7,63}\Z", re.ASCII)
 
 _RECORDS = {
     cls.__name__: cls
@@ -74,12 +76,44 @@ def session_error(code: str) -> AgentError:
             "The durable session does not exist.",
             "Use the id of an existing session from the session list.",
         ),
+        "session_id_invalid": (
+            "The supplied session_id is invalid.",
+            "Use 8 to 64 lowercase letters, digits, or hyphens, starting with a letter or digit.",
+        ),
         "session_in_use": (
             "The durable session already has a live handle.",
             "Close the existing handle before resuming or deleting this session.",
         ),
     }[code]
     return AgentError(code, "session", message, remedy)
+
+
+def validate_session_id(session_id: Any) -> str:
+    if not isinstance(session_id, str) or SESSION_ID_PATTERN.fullmatch(session_id) is None:
+        raise session_error("session_id_invalid")
+    return session_id
+
+
+def _contained_child(base: Path, name: str) -> Path:
+    if (
+        not isinstance(name, str)
+        or not name
+        or name in (".", "..")
+        or "/" in name
+        or "\\" in name
+        or "\x00" in name
+        or ":" in name
+        or Path(name).parts != (name,)
+    ):
+        raise session_error("session_id_invalid")
+    root = base.resolve(strict=False)
+    candidate = root / name
+    if candidate.is_symlink():
+        raise storage_error()
+    resolved = candidate.resolve(strict=False)
+    if not resolved.is_relative_to(root) or resolved.parent != root:
+        raise storage_error()
+    return resolved
 
 
 def now() -> str:
@@ -210,7 +244,10 @@ class SessionStore:
         self._locks_dir = directory / "locks"
 
     def session_dir(self, session_id: str) -> Path:
-        return self.sessions_dir / session_id
+        return _contained_child(self.sessions_dir, validate_session_id(session_id))
+
+    def _lock_path(self, session_id: str) -> Path:
+        return _contained_child(self._locks_dir, validate_session_id(session_id))
 
     def _history(self, session_id: str) -> SessionHistoryStore:
         return SessionHistoryStore(self.session_dir(session_id), session_id=session_id)
@@ -227,10 +264,12 @@ class SessionStore:
         return self._has_transcript(self.session_dir(session_id))
 
     def _lease(self, session_id: str, conflict: str) -> SessionLease:
+        lock_path = self._lock_path(session_id)
         descriptor = None
         try:
             self._locks_dir.mkdir(parents=True, exist_ok=True)
-            descriptor = os.open(self._locks_dir / session_id, os.O_CREAT | os.O_RDWR, 0o600)
+            flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+            descriptor = os.open(lock_path, flags, 0o600)
             if os.name == "nt":
                 import msvcrt
 
@@ -360,8 +399,9 @@ class SessionStore:
 
     def relocate(self, session_id: str, working_directory: str) -> None:
         """Record the directory a resumed session now works in."""
+        history = self._history(session_id)
         try:
-            self._history(session_id).save_metadata({"working_dir": working_directory}, merge_metadata=True)
+            history.save_metadata({"working_dir": working_directory}, merge_metadata=True)
         except Exception as exc:
             raise storage_error() from exc
 
@@ -412,10 +452,15 @@ class SessionStore:
         if not self.sessions_dir.is_dir():
             return []
         try:
+            root = self.sessions_dir.resolve(strict=False)
             return sorted(
                 path.name
                 for path in self.sessions_dir.iterdir()
-                if path.is_dir() and "_" not in path.name and self._has_transcript(path)
+                if not path.is_symlink()
+                and path.is_dir()
+                and SESSION_ID_PATTERN.fullmatch(path.name) is not None
+                and path.resolve(strict=False).parent == root
+                and self._has_transcript(path)
             )
         except OSError as exc:
             raise storage_error() from exc
@@ -425,9 +470,10 @@ class SessionStore:
             raise session_error("not_found")
         lease = self._lease(session_id, "session_in_use")
         try:
-            if not self.exists(session_id):
+            directory = self.session_dir(session_id)
+            if not self._has_transcript(directory):
                 raise session_error("not_found")
-            shutil.rmtree(self.session_dir(session_id))
+            shutil.rmtree(directory)
         except OSError as exc:
             raise storage_error() from exc
         finally:

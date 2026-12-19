@@ -33,6 +33,7 @@ from amplifier_agent_engine._engine.storage import (
     now,
     session_error,
     storage_error,
+    validate_session_id,
 )
 from amplifier_agent_engine._ports import active_turn_id
 from amplifier_agent_engine._records import (
@@ -252,6 +253,7 @@ class EngineAgent:
 
     async def resume_session(self, session_id: str) -> EngineSession:
         self._check()
+        session_id = validate_session_id(session_id)
         async with self._lock:
             self._check()
             lease, saved = self._store.resume(session_id)
@@ -336,6 +338,7 @@ class EngineAgent:
 
     async def delete_session(self, session_id: str) -> None:
         self._check()
+        session_id = validate_session_id(session_id)
         self._store.delete(session_id)
 
     async def close(self) -> None:
