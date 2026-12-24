@@ -132,16 +132,16 @@ wheels = [
 
 [[package]]
 name = "amplifier-agent"
-version = "0.31.0"
-source = { git = "https://github.com/microsoft/amplifier-agent?subdirectory=packages%2Fpython&tag=v0.31.0#44189352845b333db3693290a76234472b0a9464" }
+version = "0.31.3"
+source = { git = "https://github.com/microsoft/amplifier-agent?subdirectory=packages%2Fpython&tag=v0.31.3#e9c6852bad6f7c3454154004ad7a15b90006e232" }
 dependencies = [
     { name = "amplifier-agent-engine" },
 ]
 
 [[package]]
 name = "amplifier-agent-engine"
-version = "0.31.0"
-source = { git = "https://github.com/microsoft/amplifier-agent?subdirectory=packages%2Fengine&tag=v0.31.0#44189352845b333db3693290a76234472b0a9464" }
+version = "0.31.3"
+source = { git = "https://github.com/microsoft/amplifier-agent?subdirectory=packages%2Fengine&tag=v0.31.3#e9c6852bad6f7c3454154004ad7a15b90006e232" }
 dependencies = [
     { name = "amplifier-core" },
     { name = "amplifier-foundation" },
@@ -168,12 +168,13 @@ dependencies = [
     { name = "amplifier-module-tool-web" },
     { name = "certifi" },
     { name = "jsonschema" },
+    { name = "pillow" },
 ]
 
 [[package]]
 name = "amplifier-bundle-context-intelligence"
 version = "0.2.0"
-source = { git = "https://github.com/microsoft/amplifier-bundle-context-intelligence?rev=main#bf7cfbc82bdfd356e86f7a849622772537956b17" }
+source = { git = "https://github.com/microsoft/amplifier-bundle-context-intelligence?rev=main#e46c09fa262136f96e648a4aa905ad3afd62b7ac" }
 dependencies = [
     { name = "azure-identity" },
 ]
@@ -185,7 +186,7 @@ source = { git = "https://github.com/microsoft/amplifier-bundle-redaction?rev=ma
 
 [[package]]
 name = "amplifier-core"
-version = "2.0.1"
+version = "2.0.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click" },
@@ -195,18 +196,18 @@ dependencies = [
     { name = "typing-extensions" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b9/53/90edfa9ff6b213f0be37d1cd2ee49df7b644b7d19ac7c8d0331f1ff43775/amplifier_core-2.0.1-cp311-abi3-macosx_10_12_x86_64.whl", hash = "sha256:445f1e009d2411d55d6dac2ad88484844e688b2cb2901501096faae8a2ac8fdd", size = 8330603, upload-time = "2026-09-23T19:04:47.971Z" },
-    { url = "https://files.pythonhosted.org/packages/5d/0f/f865096994e1777274ffc13895efc0c70fb085f96f017083cf2bb6a17562/amplifier_core-2.0.1-cp311-abi3-macosx_11_0_arm64.whl", hash = "sha256:e9aa0664c2b349e0d90cf20cb2e5e663c37cd54b04fd0cb9776f57ecf31f6ea4", size = 7424176, upload-time = "2026-09-23T19:04:49.99Z" },
-    { url = "https://files.pythonhosted.org/packages/af/d3/fd2653b45a6aba6667ad13113713b7fabfd93200a7a655ecc81dcb7ed162/amplifier_core-2.0.1-cp311-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:d2ac4f49bf2858d83bc6ab541ca3fc8042dd17807d25b97f598a1f06b7c305e7", size = 7775409, upload-time = "2026-09-23T19:04:51.956Z" },
-    { url = "https://files.pythonhosted.org/packages/75/92/a0360024275c1e214a5d65370ffdb87b35986bd6a1681e1e1c62e34197ac/amplifier_core-2.0.1-cp311-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:e1a8e7183260b738c32ca16b64f5aacc3e71de2c51918702eae5424ab4f07906", size = 8793506, upload-time = "2026-09-23T19:04:54.038Z" },
-    { url = "https://files.pythonhosted.org/packages/42/c0/dbdd12f77d8ded4d76d0170606056d2f493d1d86d08db3b89b579d79904a/amplifier_core-2.0.1-cp311-abi3-win_amd64.whl", hash = "sha256:7d3ea206b6d3f9537115a2afc8b99f5d9e34e9f3236fdc48d8dd6d2d8a631184", size = 9085723, upload-time = "2026-09-23T19:04:56.293Z" },
-    { url = "https://files.pythonhosted.org/packages/f3/f3/3042735327bc6fb6216b92632e1d096b6a312c2c0e8f6d111f1b259a56f7/amplifier_core-2.0.1-cp311-abi3-win_arm64.whl", hash = "sha256:7834782f88b764ffb6374b734b74f2e55bc9e57e99197a1ed3d1ab8ae6562e89", size = 7798444, upload-time = "2026-09-23T19:04:58.493Z" },
+    { url = "https://files.pythonhosted.org/packages/9b/5c/acf5c32dc9197325a71e96c005c54288ac6ddf2db50f3e9d00e8df12bbb1/amplifier_core-2.0.2-cp311-abi3-macosx_10_12_x86_64.whl", hash = "sha256:4a4048503bd79b2223f14d319044f619e589fd7e0a1a42623f9b9c3e07e27299", size = 8333138, upload-time = "2026-10-17T13:45:01.171Z" },
+    { url = "https://files.pythonhosted.org/packages/43/db/cbb1514db368d05cd5812431641a627e721f2900bbdf16854e04befb6406/amplifier_core-2.0.2-cp311-abi3-macosx_11_0_arm64.whl", hash = "sha256:0328151eff8baaa60004db03b85959dd1faaa15b6117a1b2fb2f18700341097f", size = 7427065, upload-time = "2026-10-17T13:45:03.729Z" },
+    { url = "https://files.pythonhosted.org/packages/92/7f/80c9d27f76a3a1f0168ba4410e289d2eac21b01f5728e61be39df6ed9333/amplifier_core-2.0.2-cp311-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:cba63bf80af198819ca648edbac4998735d2656fd19af0a569ef1849547a97ac", size = 7779698, upload-time = "2026-10-17T13:45:05.629Z" },
+    { url = "https://files.pythonhosted.org/packages/e5/76/b58ae511f00c3ba2774213c2d336a6c2e29c94819280df5e52b136b6dae3/amplifier_core-2.0.2-cp311-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:50406335d88598d6b4cba90f8598e7774d2b9b189e9d3992a09474b777036f9f", size = 8776389, upload-time = "2026-10-17T13:45:07.337Z" },
+    { url = "https://files.pythonhosted.org/packages/f6/6d/e833011187082f414d78db337dff5aff7b70935058b5dedcd4f2441449b5/amplifier_core-2.0.2-cp311-abi3-win_amd64.whl", hash = "sha256:a784e9f0382c471794e429818d9e55360625523bc62c54cae56be172364c936c", size = 9108000, upload-time = "2026-10-17T13:45:09.839Z" },
+    { url = "https://files.pythonhosted.org/packages/3e/0c/8623cd4b87368dcfa9a7d446049fecd88af16349eb11045360438b330d29/amplifier_core-2.0.2-cp311-abi3-win_arm64.whl", hash = "sha256:4546b05fe3270029607f8a75807a4182a57c2390b441102d13fbf54a9e07e5b4", size = 7768540, upload-time = "2026-10-17T13:45:11.999Z" },
 ]
 
 [[package]]
 name = "amplifier-foundation"
 version = "1.0.0"
-source = { git = "https://github.com/microsoft/amplifier-foundation?rev=main#57a3ddef51c9e696456fed3c48a86a33cd7a8eeb" }
+source = { git = "https://github.com/microsoft/amplifier-foundation?rev=main#1ce10e8f3c5cce6962aeabb49c8957a99c5d1153" }
 dependencies = [
     { name = "amplifier-core" },
     { name = "filelock" },
@@ -221,7 +222,7 @@ source = { git = "https://github.com/microsoft/amplifier-module-context-simple#6
 [[package]]
 name = "amplifier-module-hook-context-intelligence"
 version = "0.1.3"
-source = { git = "https://github.com/microsoft/amplifier-bundle-context-intelligence?subdirectory=modules%2Fhook-context-intelligence#bf7cfbc82bdfd356e86f7a849622772537956b17" }
+source = { git = "https://github.com/microsoft/amplifier-bundle-context-intelligence?subdirectory=modules%2Fhook-context-intelligence#e46c09fa262136f96e648a4aa905ad3afd62b7ac" }
 dependencies = [
     { name = "amplifier-bundle-context-intelligence" },
     { name = "httpx" },
@@ -240,7 +241,7 @@ dependencies = [
 [[package]]
 name = "amplifier-module-hooks-routing"
 version = "0.1.1"
-source = { git = "https://github.com/microsoft/amplifier-bundle-routing-matrix?subdirectory=modules%2Fhooks-routing#9d9d1cb17ac958a011c99b80096034663fd245b3" }
+source = { git = "https://github.com/microsoft/amplifier-bundle-routing-matrix?subdirectory=modules%2Fhooks-routing#2d25dd3ac991790f0ac912a0eb5e5c3e14bb0dcd" }
 dependencies = [
     { name = "amplifier-foundation" },
     { name = "pyyaml" },
@@ -249,12 +250,12 @@ dependencies = [
 [[package]]
 name = "amplifier-module-loop-streaming"
 version = "1.0.0"
-source = { git = "https://github.com/microsoft/amplifier-module-loop-streaming#006228e100e7b89f3c6c9f80bf19bda444b1672b" }
+source = { git = "https://github.com/microsoft/amplifier-module-loop-streaming#30a9b1bdf2a9e930624600f2e9fd5d33994ed01e" }
 
 [[package]]
 name = "amplifier-module-provider-anthropic"
 version = "1.0.0"
-source = { git = "https://github.com/microsoft/amplifier-module-provider-anthropic#6ea9d0cfb3df6c2cdf007de80d98c8f48016760e" }
+source = { git = "https://github.com/microsoft/amplifier-module-provider-anthropic#9a165b8a0743daf2896f9190b7faadb75cae919e" }
 dependencies = [
     { name = "anthropic" },
 ]
@@ -262,7 +263,7 @@ dependencies = [
 [[package]]
 name = "amplifier-module-provider-azure-openai"
 version = "1.0.0"
-source = { git = "https://github.com/microsoft/amplifier-module-provider-azure-openai#dc47ad450da8395daf8a7909fb43c0db24ac7740" }
+source = { git = "https://github.com/microsoft/amplifier-module-provider-azure-openai#f645a11dbe436b525dc260f14c9e7a6cbc524dc0" }
 dependencies = [
     { name = "azure-identity" },
     { name = "openai" },
@@ -271,7 +272,7 @@ dependencies = [
 [[package]]
 name = "amplifier-module-provider-chat-completions"
 version = "1.0.0"
-source = { git = "https://github.com/microsoft/amplifier-module-provider-chat-completions#a9f63ccfc69df694a97cbc0e81b86b8c8acc7b26" }
+source = { git = "https://github.com/microsoft/amplifier-module-provider-chat-completions#bdb9f42b86aea6133dee96093eae81f9886fc41f" }
 dependencies = [
     { name = "openai" },
 ]
@@ -279,7 +280,7 @@ dependencies = [
 [[package]]
 name = "amplifier-module-provider-gemini"
 version = "1.0.0"
-source = { git = "https://github.com/microsoft/amplifier-module-provider-gemini#e040c7cee5561c0b5b2df66a3dc8ac8cd2a4e043" }
+source = { git = "https://github.com/microsoft/amplifier-module-provider-gemini#f4e5d48337f1cead61ed3210252dd8f521418a8f" }
 dependencies = [
     { name = "google-genai" },
     { name = "httpx" },
@@ -289,7 +290,7 @@ dependencies = [
 [[package]]
 name = "amplifier-module-provider-ollama"
 version = "1.0.0"
-source = { git = "https://github.com/microsoft/amplifier-module-provider-ollama#69752738745df24793f7268b27a079159041d6a0" }
+source = { git = "https://github.com/microsoft/amplifier-module-provider-ollama#7f0e5503fdf4cf5d571f6395443cefba01242907" }
 dependencies = [
     { name = "httpx" },
     { name = "ollama" },
@@ -298,7 +299,7 @@ dependencies = [
 [[package]]
 name = "amplifier-module-provider-openai"
 version = "1.0.0"
-source = { git = "https://github.com/microsoft/amplifier-module-provider-openai#c8104f327b9286bff49c589f804969a5a9d0ba9d" }
+source = { git = "https://github.com/microsoft/amplifier-module-provider-openai#77221a633b0e04e30aeed5d194afc2f7887f4f42" }
 dependencies = [
     { name = "httpx" },
     { name = "openai" },
@@ -308,7 +309,7 @@ dependencies = [
 [[package]]
 name = "amplifier-module-provider-openai-chatgpt"
 version = "0.1.0"
-source = { git = "https://github.com/microsoft/amplifier-module-provider-openai-chatgpt#cae3eaa32e16b139b8e889b8cc477c3f2d9dee31" }
+source = { git = "https://github.com/microsoft/amplifier-module-provider-openai-chatgpt#a37b1595de1270b786b560b97aa4108391469597" }
 dependencies = [
     { name = "amplifier-core" },
     { name = "filelock" },
@@ -319,7 +320,7 @@ dependencies = [
 [[package]]
 name = "amplifier-module-provider-vllm"
 version = "1.0.0"
-source = { git = "https://github.com/microsoft/amplifier-module-provider-vllm#67701541166985ddbbb0c81398c4e3db8fe5eb9a" }
+source = { git = "https://github.com/microsoft/amplifier-module-provider-vllm#a4ac66f3f18fcefeb6710961ed6d7fab99e498a4" }
 dependencies = [
     { name = "openai" },
     { name = "openai-harmony" },
@@ -328,12 +329,12 @@ dependencies = [
 [[package]]
 name = "amplifier-module-tool-apply-patch"
 version = "1.0.0"
-source = { git = "https://github.com/microsoft/amplifier-bundle-filesystem?subdirectory=modules%2Ftool-apply-patch#515599f0d0763a946aa96ed1d0110db723f5c386" }
+source = { git = "https://github.com/microsoft/amplifier-bundle-filesystem?subdirectory=modules%2Ftool-apply-patch#874b09a4a30f22102cd4926cab10b681700c6a8d" }
 
 [[package]]
 name = "amplifier-module-tool-bash"
 version = "1.0.0"
-source = { git = "https://github.com/microsoft/amplifier-module-tool-bash#d5bb46d24dcae8e260211bf8fb5c22de3a67f406" }
+source = { git = "https://github.com/microsoft/amplifier-module-tool-bash#3ca72d04386d2035a4a0f163f1421fa39be8e02e" }
 dependencies = [
     { name = "tree-sitter" },
     { name = "tree-sitter-bash" },
@@ -342,7 +343,7 @@ dependencies = [
 [[package]]
 name = "amplifier-module-tool-delegate"
 version = "0.1.0"
-source = { git = "https://github.com/microsoft/amplifier-foundation?subdirectory=modules%2Ftool-delegate#57a3ddef51c9e696456fed3c48a86a33cd7a8eeb" }
+source = { git = "https://github.com/microsoft/amplifier-foundation?subdirectory=modules%2Ftool-delegate#1ce10e8f3c5cce6962aeabb49c8957a99c5d1153" }
 dependencies = [
     { name = "amplifier-core" },
 ]
@@ -350,13 +351,14 @@ dependencies = [
 [[package]]
 name = "amplifier-module-tool-filesystem"
 version = "1.0.0"
-source = { git = "https://github.com/microsoft/amplifier-module-tool-filesystem#0eee8e9967f175ed32a01d1d0aac63894829db2d" }
+source = { git = "https://github.com/microsoft/amplifier-module-tool-filesystem#29ab75b32a5a7c066bb366f43d2c0353a87e814b" }
 
 [[package]]
 name = "amplifier-module-tool-mcp"
 version = "0.3.1"
-source = { git = "https://github.com/microsoft/amplifier-module-tool-mcp#77bba04693963b0fb24ce6fe1313c39c35e2d3be" }
+source = { git = "https://github.com/microsoft/amplifier-module-tool-mcp#e7da386fb2d632793e4f92614a40647f53aeb880" }
 dependencies = [
+    { name = "jsonschema" },
     { name = "mcp" },
     { name = "pydantic" },
 ]
@@ -369,7 +371,7 @@ source = { git = "https://github.com/microsoft/amplifier-module-tool-search#ccd1
 [[package]]
 name = "amplifier-module-tool-skills"
 version = "1.0.0"
-source = { git = "https://github.com/microsoft/amplifier-bundle-skills?subdirectory=modules%2Ftool-skills#2f58408a879535df36da5c92d2b073f49271ade4" }
+source = { git = "https://github.com/microsoft/amplifier-bundle-skills?subdirectory=modules%2Ftool-skills#0349ddb2b3bcd8b9dd570625f68661acc1c93b97" }
 dependencies = [
     { name = "pyyaml" },
 ]
@@ -1239,7 +1241,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "amplifier-agent", git = "https://github.com/microsoft/amplifier-agent?subdirectory=packages%2Fpython&tag=v0.31.0" },
+    { name = "amplifier-agent", git = "https://github.com/microsoft/amplifier-agent?subdirectory=packages%2Fpython&tag=v0.31.3" },
     { name = "pyyaml", specifier = ">=6.0,<7.0" },
 ]
 
